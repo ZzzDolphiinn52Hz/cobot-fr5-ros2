@@ -1,0 +1,36 @@
+# Trạng thái dự án FR5 Vision
+
+Cập nhật 02/12/2026 theo giờ Jetson (UTC+7). Chủ dự án xác nhận `ACCEPTED` cho B3 và B4 trong phạm vi demo vật đỏ. Các yêu cầu mở ở từng dòng vẫn được theo dõi riêng.
+
+## Quy ước trạng thái
+
+| Trạng thái | Bằng chứng cần có |
+| --- | --- |
+| `NOT STARTED` | Chưa có triển khai cho milestone hoặc hoạt động tương ứng. |
+| `IMPLEMENTED` | Có code hay tài liệu và có đường sử dụng. |
+| `AUTOMATED TEST PASSED` | Bộ kiểm thử tự động tương ứng đã chạy đạt. |
+| `HARDWARE VERIFIED` | Có kết quả chạy từ thiết bị thật trong phạm vi ghi rõ. |
+| `BLOCKED` | Thiếu điều kiện đã nêu để thực hiện bước xác minh tiếp theo. |
+| `ACCEPTED` | Chủ dự án xác nhận nghiệm thu theo phạm vi và bằng chứng ghi trong tài liệu. |
+
+Mỗi cột phản ánh một loại bằng chứng. Dấu gạch ngang ở cột tự động hoặc phần cứng nghĩa là chưa có bằng chứng tương ứng. Tiêu chí chưa có dung sai cụ thể cần được chủ dự án chốt trước khi đo.
+
+## B1–B5
+
+| Milestone | Implementation | Automated test | Hardware validation | Kết luận | Giới hạn và blocker | Tiêu chí nghiệm thu | Source và bằng chứng |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| B1 — Environment Setup | IMPLEMENTED | AUTOMATED TEST PASSED, 41 test suite trên overlay Jetson | HARDWARE VERIFIED, build native 5 package | HARDWARE VERIFIED | Phiên bản JetPack chính xác, CUDA và TensorRT chưa xác minh cho B8 | Kỹ sư build được overlay ARM64 trên Humble, nạp môi trường và chạy test | [Probe môi trường](../scripts/environment_report.sh), [báo cáo](ENVIRONMENT_REPORT.md) |
+| B2 — RGB-D Acquisition | IMPLEMENTED | — | HARDWARE VERIFIED, D435 chạy 600,07 s | HARDWARE VERIFIED | Chưa thử rút cáp trên thiết bị thật. Có cảnh báo khởi động depth ở lần thử đầu | Nhận RGB, raw/aligned depth và CameraInfo đúng kích thước/frame, xác nhận nhịp và timestamp trong phép đo đã định | [Camera launch](../src/fr5_vision_bringup/launch/camera.launch.py), [probe](../scripts/probe_camera.py), [benchmark](PERFORMANCE_BENCHMARK.md) |
+| B3 — Object Detection | IMPLEMENTED | AUTOMATED TEST PASSED, HSV và mask qua suite | HARDWARE VERIFIED với D435 và vật đỏ | ACCEPTED, demo vật đỏ | Phân đoạn HSV nhạy với nền và ánh sáng. Cảnh thử có thêm hai vùng xanh. Chưa có thống kê theo nhiều màu và bố trí | Trong demo, phát hiện đúng nhãn đỏ của vật mẫu theo xác nhận chủ dự án | [Thuật toán](../src/fr5_object_detection/fr5_object_detection/detector.py), [node](../src/fr5_object_detection/fr5_object_detection/node.py), [demo](TRACK_B_REPORT.md#kiểm-thử-và-xác-minh-phần-cứng) |
+| B4 — 3D Localization | IMPLEMENTED | AUTOMATED TEST PASSED, deprojection, depth invalid, timestamp | HARDWARE VERIFIED với D435 và rosbag | ACCEPTED, demo vật đỏ trong hệ camera | Chưa có số đo thước để tính sai số. Vị trí là mẫu bề mặt. Chưa nghiệm thu X/Y theo dung sai | Vật đỏ có `depth_valid=true`, XYZ hữu hạn theo mét trong `camera_color_optical_frame`. Sau replay, dịch vụ từ chối dữ liệu cũ | [Geometry](../src/fr5_depth_localization/fr5_depth_localization/geometry.py), [node](../src/fr5_depth_localization/fr5_depth_localization/node.py), [demo](TRACK_B_REPORT.md#kiểm-thử-và-xác-minh-phần-cứng) |
+| B5 — Camera Calibration | IMPLEMENTED, CLI và publisher TF | AUTOMATED TEST PASSED cho phép giải rigid và kiểm tra held-out | BLOCKED, thiếu cặp điểm thực và dung sai | BLOCKED | Cần xác nhận mount, serial D435, điểm camera/base đo độc lập và tập kiểm tra riêng | Solve và validate với dữ liệu thật, RMS và sai số lớn nhất đạt dung sai đã chốt, phát đúng TF theo serial | [CLI](../src/fr5_camera_calibration/fr5_camera_calibration/cli.py), [solver](../src/fr5_camera_calibration/fr5_camera_calibration/core.py), [hướng dẫn](CAMERA_ROBOT_CALIBRATION_GUIDE.md) |
+
+## B6–B10
+
+| Milestone | Implementation | Automated test | Hardware validation | Kết luận | Giới hạn và blocker | Tiêu chí nghiệm thu | Source và bằng chứng |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| B6 — Documentation | IMPLEMENTED | — | Chưa có lần onboarding độc lập trên Jetson | IMPLEMENTED | Cần kỹ sư mới chạy theo README và ghi lại bước còn thiếu | Kỹ sư mới build, bật camera, xem RViz, ghi/phát bag và chạy test theo tài liệu | [README](../README.md), [báo cáo](TRACK_B_REPORT.md) |
+| B7 — Object Tracking | NOT STARTED | — | — | NOT STARTED | ID hiện chỉ dùng trong một frame. Chưa có bộ clip và tiêu chí liên kết track | ID ổn định qua các frame trong clip đã chốt, đo ID switches và khôi phục track sau khi che khuất | [Detector hiện tại](../src/fr5_object_detection/fr5_object_detection/node.py) |
+| B8 — AI Detection & TensorRT | NOT STARTED | — | BLOCKED, thiếu model và runtime xác minh | BLOCKED | Cần model, class list, giấy phép, dữ liệu kiểm thử và phiên bản JetPack/CUDA/TensorRT | Engine chạy trên Jetson, đo độ đúng theo tập kiểm thử, latency/FPS và tài nguyên đạt ngưỡng đã chốt | [Launch hiện tại](../src/fr5_vision_bringup/launch/vision_pipeline.launch.py), [báo cáo môi trường](ENVIRONMENT_REPORT.md) |
+| B9 — Robot Base Frame Localization | NOT STARTED, đã có nền tảng TF ở B5 | — | BLOCKED bởi B5 | BLOCKED | JSON hiện dùng camera frame. Thiếu hiệu chuẩn thật và phép biến đổi output sang robot base | Xuất XYZ đúng frame robot base, đúng timestamp và calibration ID, kiểm tra sai số bằng điểm đo độc lập | [TF publisher](../src/fr5_camera_calibration/fr5_camera_calibration/node.py), [hợp đồng dữ liệu](VISION_INTEGRATION_CONTRACT.md) |
+| B10 — Performance & Acceptance | IMPLEMENTED, probe và quy trình ghi evidence | AUTOMATED TEST PASSED, 41/41 suite baseline | HARDWARE VERIFIED một phần, camera 600 s và 10 phút đầu log tài nguyên pipeline | HARDWARE VERIFIED một phần | Lần đo đầy đủ dừng trước thời lượng cấu hình nên thiếu tổng hợp FPS/latency pipeline. Thiếu đo sai số vật lý và thử mất kết nối thật | Hoàn tất probe 600 s với đầy đủ FPS, callback gap, latency quan sát được, tài nguyên và các ca mất dữ liệu. Đối chiếu dung sai và ký biên bản theo phạm vi | [Probe](../scripts/performance_probe.py), [benchmark](PERFORMANCE_BENCHMARK.md), [kiểm thử](../tests/test_baseline.py) |
