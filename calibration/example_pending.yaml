@@ -1,0 +1,11 @@
+schema_version: '1.0'
+valid: false
+physical_measurements: false
+calibration_id: null
+parent_frame: robot_base
+optical_frame: camera_color_optical_frame
+translation_m: null
+rotation_xyzw: null
+camera_serial: null
+validation: null
+status: PENDING_PHYSICAL_MEASUREMENTS

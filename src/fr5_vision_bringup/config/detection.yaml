@@ -1,0 +1,7 @@
+object_detection:
+  ros__parameters:
+    detector: opencv
+    processing_hz: 10.0
+    min_area: 150.0
+    max_age_s: 0.5
+    roi: [0, 0, 0, 0]

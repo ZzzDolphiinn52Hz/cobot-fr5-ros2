@@ -1,0 +1,15 @@
+build/
+install/
+log/
+__pycache__/
+.pytest_cache/
+*.pyc
+recordings/
+artifacts/
+models/*.pt
+models/*.engine
+models/*.onnx
+calibration/*validated*.yaml
+vendor/
+*.log
+tests/offline-results.xml
