@@ -20,24 +20,33 @@ source install/setup.bash
 - Lệnh `source` đầu tiên nạp ROS 2 Humble để terminal tìm thấy `ros2`.
 - Lệnh `source` thứ hai nạp các package FR5 Vision đã build. Lặp lại hai lệnh này trong mỗi terminal mới.
 
-## 2. Bật camera
+## 2. Chạy pipeline trong terminal 1
+
+Chạy từng lệnh theo thứ tự. Kiểm tra camera trước:
 
 ```bash
 pgrep -af '[r]ealsense2_camera_node'
 ```
 
-Nếu có dòng chứa PID và tên node, camera đã chạy. Chuyển sang bước 3 hoặc 4.
-Nếu không có kết quả, khởi động camera bằng lệnh sau và giữ terminal này mở:
+Nếu có dòng chứa PID và tên node, camera đã chạy. Chạy lệnh sau để dùng lại camera đó:
 
 ```bash
-ros2 launch fr5_vision_bringup camera.launch.py
+ros2 launch fr5_vision_bringup vision_pipeline.launch.py enable_camera:=false
 ```
 
-Launch này bật RGB, depth và căn depth theo ảnh RGB. Hai stream dùng cấu hình 640 × 480 ở 30 FPS. Nhấn Ctrl+C trong terminal đã khởi động camera khi muốn dừng nó.
+Nếu không có kết quả, dùng lệnh sau để khởi động camera cùng detection và localization:
+
+```bash
+ros2 launch fr5_vision_bringup vision_pipeline.launch.py
+```
+
+Chọn đúng một lệnh launch. Hai nhánh tương ứng với chế độ `run` của script.
+Nếu đã chạy script ở chế độ `run`, chuyển thẳng sang bước 3 hoặc 4.
+Giữ terminal 1 mở. Nhấn Ctrl+C trong terminal đó khi muốn dừng pipeline.
 
 ## 3. Xem ảnh depth trong RViz
 
-Mở một terminal **trên desktop Jetson** và nạp lại môi trường:
+Trong terminal 2 **trên desktop Jetson**, nạp lại môi trường:
 
 ```bash
 cd ~/fr5_vision_ws
@@ -69,7 +78,7 @@ Camera phát các topic sau:
 
 ## 4. Đọc depth qua SSH
 
-Trong terminal thứ hai, chạy:
+Nếu dùng SSH, chọn bước này để xem một giá trị depth theo mét. Trong terminal 2, chạy:
 
 ```bash
 cd ~/fr5_vision_ws
@@ -89,9 +98,14 @@ Chạy đoạn sau trong cùng terminal để đọc pixel giữa ảnh:
 ```bash
 python3 - "$output/aligned_depth.npy" <<'PY'
 import sys
+from pathlib import Path
+
 import numpy as np
 
-depth = np.load(sys.argv[1], allow_pickle=False)
+snapshot = Path(sys.argv[1])
+if not snapshot.is_file():
+    sys.exit("Chưa nhận được ảnh aligned depth. Hãy kiểm tra camera đang chạy.")
+depth = np.load(snapshot, allow_pickle=False)
 y, x = depth.shape[0] // 2, depth.shape[1] // 2
 mm = int(depth[y, x])
 if mm:
@@ -103,18 +117,10 @@ PY
 
 `python3 -` đọc đoạn Python bên dưới từ terminal và nhận đường dẫn file qua `sys.argv[1]`. Mảng depth được truy cập theo thứ tự hàng, cột `[y, x]`. Với stream D435 `16UC1`, giá trị depth ở đây tính bằng milimét và 0 biểu thị pixel thiếu dữ liệu.
 
-## 5. Chạy thêm detection và localization
+## 5. Đọc kết quả localization khi cần
 
-Khi camera ở bước 2 đang chạy, mở terminal mới:
-
-```bash
-cd ~/fr5_vision_ws
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-ros2 launch fr5_vision_bringup vision_pipeline.launch.py enable_camera:=false
-```
-
-`enable_camera:=false` cho pipeline dùng các topic camera hiện có. Để xem kết quả 3D mới nhất, mở terminal khác, nạp lại môi trường như ở bước 1 rồi gọi:
+Pipeline ở bước 2 đã chạy detection và localization. Trong một terminal đã nạp
+môi trường như bước 1, gọi dịch vụ để đọc kết quả 3D mới nhất:
 
 ```bash
 ros2 service call /vision/get_latest std_srvs/srv/Trigger '{}'
