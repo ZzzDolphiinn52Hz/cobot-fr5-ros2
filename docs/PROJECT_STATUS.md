@@ -54,4 +54,6 @@ Cập nhật 03/12/2026. **R1 — Compatibility Audit** đã có báo cáo và b
 
 **IMPLEMENTED, VERIFIED với GenericSystem trên Jetson và client Windows.** Gateway REST/WS v0.1 có bearer auth, bind IP development, nhận telemetry một chiều qua Unix socket từ namespace R2. Windows xác nhận joint telemetry khi chuyển động và đánh dấu mất feedback sau 1 giây. ROS graph tiếp tục chạy trong namespace loopback. Scope M1 chỉ telemetry.
 
+**Live integration demo — PASS theo xác nhận của Project Owner.** R2 GenericSystem chạy quỹ đạo j1 tới 0,35 rad rồi trở về 0, Gateway REST/WS hoạt động và Windows kết nối thành công.
+
 [Contract v0.1](ros2_motion/M1_GATEWAY_CONTRACT.md) · [Quick Start và kết quả test](ros2_motion/M1_QUICK_START.md)

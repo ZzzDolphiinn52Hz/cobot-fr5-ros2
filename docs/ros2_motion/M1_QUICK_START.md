@@ -52,6 +52,7 @@ Script kiểm REST/WS từ Windows, bao gồm từ chối kết nối thiếu be
 - Colcon build package `fr5_gateway`. Targeted tests **2/2** cho joint order, invalid samples và timestamp/sequence khi stale.
 - PowerShell Windows gọi REST và WS qua mạng development. Thiếu bearer bị từ chối. WS đo **10,0 Hz trong 90 frame** khi chạy ca chuyển động và mất feedback.
 - JTC trên GenericSystem hoàn thành goal j1 0,35 rad. Windows thấy j1 đổi qua WebSocket. Khi tạm deactivate broadcaster, client nhận `stale=true`, `connected=false` và xác nhận hai snapshot stale giữ timestamp/sequence. Broadcaster được kích hoạt lại.
+- Live integration demo ngày 03/12/2026 đã được Project Owner xác nhận hoạt động tốt. Quỹ đạo GenericSystem đưa j1 tới 0,35 rad rồi trở về 0 trong 8 giây, kết quả action SUCCEEDED.
 - R2 và Vision giữ code cũ. Hai vấn đề kỹ thuật R2 vẫn theo dõi trong báo cáo R2.
 
 [Contract v0.1](M1_GATEWAY_CONTRACT.md) · [R2 blockers](R2_IMPLEMENTATION_REPORT.md)
