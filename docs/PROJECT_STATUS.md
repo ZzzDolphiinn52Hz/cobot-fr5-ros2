@@ -49,3 +49,9 @@ Cập nhật 03/12/2026. **R1 — Compatibility Audit** đã có báo cáo và b
 **IMPLEMENTED, HARDWARE VERIFIED trên Jetson với GenericSystem**, chờ Joint Architecture Review. Hai lượt chạy xác nhận planning-only, trajectory execution, joint feedback, invalid goal, cancellation và collision check. Vision hồi quy 41/41. Hai tiêu chí còn mở là từ chối planning/execution khi joint state stale và clean shutdown của move_group. Physical hardware vẫn **NOT AUTHORIZED**.
 
 [Báo cáo R2](ros2_motion/R2_IMPLEMENTATION_REPORT.md) · [Quick Start](ros2_motion/R2_QUICK_START.md) · [Benchmark](ros2_motion/R2_PERFORMANCE_BENCHMARK.md)
+
+### M1 — Minimal ROS 2 Gateway
+
+**IMPLEMENTED, VERIFIED với GenericSystem trên Jetson và client Windows.** Gateway REST/WS v0.1 có bearer auth, bind IP development, nhận telemetry một chiều qua Unix socket từ namespace R2. Windows xác nhận joint telemetry khi chuyển động và đánh dấu mất feedback sau 1 giây. ROS graph tiếp tục chạy trong namespace loopback. Scope M1 chỉ telemetry.
+
+[Contract v0.1](ros2_motion/M1_GATEWAY_CONTRACT.md) · [Quick Start và kết quả test](ros2_motion/M1_QUICK_START.md)

@@ -14,3 +14,7 @@ Envelope gồm `schema_version`, `robot_id`, `session_id`, `command_id`, `plan_i
 Plan lưu start state revision, scene version, frame và calibration ID khi áp dụng. Execution là request riêng có lease. Kiểm lại start state/scene, frame và expiry trước mỗi lần nhận lệnh. Plan lỗi thời cần lập kế hoạch lại. Khi gửi lại cùng idempotency key và payload, chỉ trả trạng thái của cùng command, từ chối khác payload. Sau reconnect tra cứu command cũ và tạo session mới khi cần. ACK nhận request, accepted goal, canceled goal và xác nhận stationary là các trạng thái riêng.
 
 Bàn giao thiết kế để đối chiếu với A1 về capability naming, timeout, auth và đơn vị. Chưa có contract chính thức hoặc phối hợp runtime với UI. [Perception schema](../VISION_INTEGRATION_CONTRACT.md) · [Command authority](R1_COMMAND_AUTHORITY_DESIGN.md)
+
+## M1 — Contract telemetry đã triển khai
+
+Prototype v0.1 triển khai health, capabilities và robot state qua REST, kèm WebSocket telemetry. Các yêu cầu planning, execution và lease ở trên vẫn là thiết kế. [Shared Gateway Contract v0.1](M1_GATEWAY_CONTRACT.md)
