@@ -1,0 +1,65 @@
+"""Pure task orchestration, with an explicit motion and planning-scene adapter."""
+import math
+from copy import deepcopy
+from dataclasses import dataclass
+
+STAGES = ('pre_grasp', 'approach', 'grasp', 'lift', 'transfer', 'place', 'release', 'retreat')
+
+
+def position(value):
+    if (not isinstance(value, (list, tuple)) or len(value) != 3
+            or not all(type(v) in (float, int) and math.isfinite(v) for v in value)):
+        raise ValueError('Position must contain three finite numbers')
+    return tuple(float(v) for v in value)
+
+
+@dataclass(frozen=True)
+class GraspPlanner:
+    clearance_m: float = 0.1
+    # Tool Z points downward in base_link.
+    orientation_xyzw: tuple = (1.0, 0.0, 0.0, 0.0)
+
+    def poses(self, pick, place):
+        px, py, pz = position(pick)
+        dx, dy, dz = position(place)
+        return {
+            'pre_grasp': (px, py, pz + self.clearance_m),
+            'approach': (px, py, pz),
+            'lift': (px, py, pz + self.clearance_m),
+            'transfer': (dx, dy, dz + self.clearance_m),
+            'place': (dx, dy, dz),
+            'retreat': (dx, dy, dz + self.clearance_m),
+        }
+
+
+class TaskPlanner:
+    def __init__(self, motion, grasp=None):
+        self.motion = motion
+        self.grasp = grasp or GraspPlanner()
+
+    def plan(self, object_id, pick, place, initial_state):
+        if not isinstance(object_id, str) or not object_id.strip():
+            raise ValueError('object_id is required')
+        pick, place = position(pick), position(place)
+        poses = self.grasp.poses(pick, place)
+        state = deepcopy(initial_state)
+        scene = self.motion.scene(object_id, pick)
+        stages = []
+        for name in STAGES:
+            if name == 'grasp':
+                scene = self.motion.attach(scene, object_id, state)
+                stages.append({'name': name, 'trajectory': []})
+            elif name == 'release':
+                scene = self.motion.detach(scene, object_id, state, place)
+                stages.append({'name': name, 'trajectory': []})
+            else:
+                trajectory, end_state = self.motion.plan_pose(
+                    state, scene, poses[name], self.grasp.orientation_xyzw,
+                    cartesian=name in ('approach', 'lift', 'place', 'retreat'))
+                if not trajectory:
+                    raise ValueError(f'No trajectory for {name}')
+                stages.append({'name': name, 'trajectory': trajectory})
+                state = deepcopy(end_state)
+        return {'object_id': object_id, 'pick_position_m': list(pick),
+                'place_position_m': list(place), 'start_state': deepcopy(initial_state),
+                'end_state': state, 'stages': stages}

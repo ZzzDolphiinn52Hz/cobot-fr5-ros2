@@ -1,0 +1,45 @@
+"""Execute a precomputed fake-hardware task through provided adapters."""
+import threading
+
+
+class SimulatedGripper:
+    def __init__(self):
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+    def open(self):
+        self.closed = False
+
+
+class TaskExecutor:
+    def __init__(self, motion, gripper):
+        self.motion = motion
+        self.gripper = gripper
+        self.cancelled = threading.Event()
+
+    def cancel(self):
+        self.cancelled.set()
+        self.motion.cancel()
+
+    def execute(self, plan, on_stage):
+        completed = []
+        self.motion.add_object(plan['object_id'], plan['pick_position_m'])
+        for stage in plan['stages']:
+            if self.cancelled.is_set():
+                return 'cancelled', completed
+            name = stage['name']
+            on_stage(name, list(completed))
+            if name == 'grasp':
+                self.gripper.close()
+                self.motion.attach_object(plan['object_id'])
+            elif name == 'release':
+                self.gripper.open()
+                self.motion.detach_object(plan['object_id'], plan['place_position_m'])
+            else:
+                result = self.motion.execute_trajectory(stage['trajectory'])
+                if result != 'succeeded':
+                    return ('cancelled' if self.cancelled.is_set() else 'failed'), completed
+            completed.append(name)
+        return 'succeeded', completed

@@ -69,3 +69,7 @@ M2 dùng cache RAM cho plan và idempotency trong phiên backend. Sau restart, c
 **IMPLEMENTED, OFFLINE TESTED.** Object Registry, REST/WS v0.3, ROS relay và fixture mock đã được chuẩn bị. Ngày 04/12/2026 chạy 4/4 test offline cho registry và telemetry. Kiểm thử live Jetson/RealSense và TF2 còn pending.
 
 [Contract, lệnh chạy và kiểm thử còn lại](ros2_motion/M3_VISION_GATEWAY.md)
+
+### M4.1 — Task Planner
+
+**IN PROGRESS.** Có khung lập kế hoạch tám stage và simulated gripper với 2/2 test mock offline. MoveIt adapter, task API v0.4, execution ownership và live GenericSystem vẫn pending. [Checkpoint M4.1](ros2_motion/M4_1_TASK_PLANNER.md)
