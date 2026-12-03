@@ -16,8 +16,8 @@ try {
 $health = Invoke-RestMethod -Uri "$base/api/v1/health" -Headers $headers -TimeoutSec 5
 $caps = Invoke-RestMethod -Uri "$base/api/v1/capabilities" -Headers $headers -TimeoutSec 5
 $state = Invoke-RestMethod -Uri "$base/api/v1/robot/state" -Headers $headers -TimeoutSec 5
-if ($health.status -ne 'ok' -or $health.version -ne '0.1' -or
-    -not $caps.telemetry -or $caps.planning -or $caps.execution) { throw 'Invalid health or capabilities.' }
+if ($health.status -ne 'ok' -or $health.version -notin @('0.1', '0.2') -or
+    -not $caps.telemetry) { throw 'Invalid health or capabilities.' }
 if ($state.hardware_mode -ne 'fake' -or $state.schema_version -ne '0.1' -or
     ($state.joint_names -join ',') -ne 'j1,j2,j3,j4,j5,j6' -or
     $state.joint_positions_rad.Count -ne 6 -or $state.stale -or -not $state.connected) {

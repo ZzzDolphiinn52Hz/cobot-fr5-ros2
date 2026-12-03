@@ -44,3 +44,22 @@ flowchart LR
 ROS spin chạy trong tiến trình relay. Server HTTP giữ cache và phục vụ REST/WS trên event loop riêng. Chỉ relay subscribe DDS. Gateway HTTP không import rclpy và không giữ ROS client. Unix socket dùng đường dẫn cục bộ với directory chỉ user sở hữu truy cập.
 
 [Lệnh khởi động và test](M1_QUICK_START.md) · [FastAPI WebSockets](https://fastapi.tiangolo.com/advanced/websockets/)
+
+## Motion Gateway v0.2
+
+Các route M1 và telemetry schema 0.1 giữ nguyên. Health version là `0.2`, capabilities báo `schema_version=0.2`, `hardware_mode=fake`, `telemetry=true`, `planning=true`, `execution=true`. Dùng cùng Authorization bearer cho mọi route.
+
+| Route | Request | Response |
+|---|---|---|
+| POST `/api/v1/plans` | `{"joint_positions_rad":[0,0,0,0,0,0],"velocity_scaling":0.1}` | `plan_id`, Gateway `session_id`, `status=planned`, `joint_names`, `trajectory` với `time_from_start_sec` và `positions_rad`, `expires_at` UTC |
+| POST `/api/v1/executions` | `{"plan_id":"UUID","request_id":"UUID"}` | `execution_id`, `plan_id`, `status`, `error` |
+| GET `/api/v1/executions/{execution_id}` | — | Snapshot execution cùng các trường trên |
+| POST `/api/v1/executions/{execution_id}/cancel` | Không cần body | Snapshot execution sau yêu cầu cancel |
+
+Planning là plan-only. Executor giữ trajectory từ MoveIt và không nhận trajectory từ client. Joint state nguồn quá 1 giây, plan quá 60 giây, start state lệch quá 0,02 rad và execution khác đang active đều bị từ chối với HTTP 409. Input sai trả 422. Backend không sẵn sàng hoặc timeout trả 503. Sau 503, outcome có thể chưa xác định và client phải truy vấn lại bằng cùng request ID.
+
+Lặp `request_id` với cùng plan trong cùng session trả lại execution đã tạo, kể cả khi execution đã kết thúc. Dùng cùng request ID cho plan khác trả 409. Plan/execution/request map hiện lưu trong RAM và bị xóa khi backend restart. Client phải coi execution chưa có kết quả tại thời điểm restart là `unknown`, đồng thời không tự gửi lại yêu cầu cũ.
+
+Các status gồm `accepted`, `executing`, `succeeded`, `failed`, `cancel_requested`, `cancelled`, `unknown`. `cancel_requested` là yêu cầu đang xử lý. Trong namespace mock độc quyền, executor yêu cầu cancel MoveIt và JTC, chờ kết quả action trước khi báo `cancelled`. Kết quả này phản ánh GenericSystem. Outcome `unknown` giữ chặn execution tiếp theo trong phiên.
+
+HTTP process gọi backend qua Unix stream socket trong cùng private directory với socket telemetry. Cả MoveIt actions lẫn controller cancellation đều ở namespace Fake Hardware. TLS, durable idempotency, scene revision và xác nhận dừng phần cứng thuộc phạm vi sau.

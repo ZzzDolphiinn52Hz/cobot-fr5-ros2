@@ -57,3 +57,9 @@ Cập nhật 03/12/2026. **R1 — Compatibility Audit** đã có báo cáo và b
 **Live integration demo — PASS theo xác nhận của Project Owner.** R2 GenericSystem chạy quỹ đạo j1 tới 0,35 rad rồi trở về 0, Gateway REST/WS hoạt động và Windows kết nối thành công.
 
 [Contract v0.1](ros2_motion/M1_GATEWAY_CONTRACT.md) · [Quick Start và kết quả test](ros2_motion/M1_QUICK_START.md)
+
+### M2 — ROS 2 Motion Gateway
+
+**IMPLEMENTED, VERIFIED với GenericSystem trên Jetson** cho planning-only, execution trajectory được lưu tại server, WebSocket feedback và cancellation. Kiểm tra targeted gồm stale feedback, expired plan, start state thay đổi, request ID trùng và concurrent execution. ROS actions và JTC nằm trong namespace loopback. M1 telemetry schema 0.1 được giữ.
+
+M2 dùng cache RAM cho plan và idempotency trong phiên backend. Sau restart, client phải reconcile outcome và không tự gửi lại execution. Bằng chứng cùng các route nằm trong [Gateway Contract v0.2](ros2_motion/M1_GATEWAY_CONTRACT.md#motion-gateway-v02). Physical hardware tiếp tục **NOT AUTHORIZED**.

@@ -3,6 +3,7 @@ import asyncio
 import hmac
 import ipaddress
 import json
+import math
 import os
 import socket
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from .telemetry import Telemetry, VERSION
 
@@ -30,7 +32,52 @@ class LocalReceiver(asyncio.DatagramProtocol):
             return
 
 
-def create_app(path, token):
+class PlanRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    joint_positions_rad: list[float]
+    velocity_scaling: float
+
+    @field_validator('joint_positions_rad')
+    @classmethod
+    def validate_joints(cls, values):
+        if len(values) != 6 or not all(math.isfinite(value) for value in values):
+            raise ValueError('Six finite joint positions required')
+        return values
+
+    @field_validator('velocity_scaling')
+    @classmethod
+    def validate_scale(cls, value):
+        if not math.isfinite(value) or not 0 < value <= 1:
+            raise ValueError('velocity_scaling must be in (0, 1]')
+        return value
+
+
+class ExecutionRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    plan_id: str
+    request_id: str
+
+
+async def call_motion(path, request):
+    writer = None
+    try:
+        reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(path), 2)
+        writer.write((json.dumps(request, allow_nan=False) + '\n').encode())
+        await writer.drain()
+        data = await asyncio.wait_for(reader.readline(), 22)
+        result = json.loads(data)
+    except (OSError, asyncio.TimeoutError, ValueError):
+        raise HTTPException(503, 'Motion backend unavailable or outcome unknown')
+    finally:
+        if writer:
+            writer.close()
+            await writer.wait_closed()
+    if result['status'] != 200:
+        raise HTTPException(result['status'], result['error'])
+    return result['data']
+
+
+def create_app(path, token, motion_path=None):
     if not token.strip() or any(character.isspace() for character in token):
         raise ValueError('FR5_GATEWAY_TOKEN must be a nonempty bearer token without whitespace')
     expected = f'Bearer {token}'.encode()
@@ -63,15 +110,33 @@ def create_app(path, token):
 
     @app.get('/api/v1/health', dependencies=[Depends(verify_rest)])
     async def health():
-        return {'status': 'ok', 'version': VERSION}
+        return {'status': 'ok', 'version': '0.2'}
 
     @app.get('/api/v1/capabilities', dependencies=[Depends(verify_rest)])
     async def capabilities():
-        return {'schema_version': VERSION, 'telemetry': True, 'planning': False, 'execution': False}
+        return {'schema_version': '0.2', 'hardware_mode': 'fake', 'telemetry': True, 'planning': True, 'execution': True}
 
     @app.get('/api/v1/robot/state', dependencies=[Depends(verify_rest)])
     async def robot_state():
         return state.snapshot()
+
+    @app.post('/api/v1/plans', dependencies=[Depends(verify_rest)])
+    async def create_plan(body: PlanRequest):
+        result = await call_motion(motion_path, {'method': 'plan', 'body': body.model_dump()})
+        result['session_id'] = state.session
+        return result
+
+    @app.post('/api/v1/executions', dependencies=[Depends(verify_rest)])
+    async def create_execution(body: ExecutionRequest):
+        return await call_motion(motion_path, {'method': 'execute', 'body': body.model_dump()})
+
+    @app.get('/api/v1/executions/{execution_id}', dependencies=[Depends(verify_rest)])
+    async def execution_status(execution_id: str):
+        return await call_motion(motion_path, {'method': 'get', 'id': execution_id})
+
+    @app.post('/api/v1/executions/{execution_id}/cancel', dependencies=[Depends(verify_rest)])
+    async def cancel_execution(execution_id: str):
+        return await call_motion(motion_path, {'method': 'cancel', 'id': execution_id})
 
     @app.websocket('/ws/v1/telemetry')
     async def telemetry(websocket: WebSocket):
@@ -93,5 +158,5 @@ def main():
     host = ipaddress.IPv4Address(os.environ['FR5_GATEWAY_BIND'])
     if not any(host in network for network in PRIVATE_NETWORKS):
         raise ValueError('FR5_GATEWAY_BIND must be the IPv4 address of the private development LAN')
-    app = create_app(os.environ['FR5_GATEWAY_SOCKET'], os.environ['FR5_GATEWAY_TOKEN'])
+    app = create_app(os.environ['FR5_GATEWAY_SOCKET'], os.environ['FR5_GATEWAY_TOKEN'], os.environ['FR5_MOTION_SOCKET'])
     uvicorn.run(app, host=str(host), port=8081, proxy_headers=False, ws='websockets')

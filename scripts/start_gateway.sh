@@ -12,6 +12,7 @@ source "$gateway_home/install/local_setup.bash"
 
 runtime="$(mktemp -d /tmp/fr5-m1.XXXXXX)"
 export FR5_GATEWAY_SOCKET="$runtime/telemetry.sock"
+export FR5_MOTION_SOCKET="$runtime/motion.sock"
 pids=()
 cleanup() {
     for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
@@ -39,15 +40,18 @@ env --default-signal=INT ros2 launch fr5_motion_bringup fake_motion.launch.py &
 motion=$!
 env --default-signal=INT python3 -m fr5_gateway.relay &
 relay=$!
+env --default-signal=INT python3 -m fr5_gateway.motion &
+backend=$!
 cleanup_inner() {
-    kill -INT "$motion" "$relay" 2>/dev/null || true
+    kill -INT "$motion" "$relay" "$backend" 2>/dev/null || true
     wait "$motion" || true
     wait "$relay" || true
+    wait "$backend" || true
 }
 trap cleanup_inner EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-wait -n "$motion" "$relay"
+wait -n "$motion" "$relay" "$backend"
 INNER
 isolated=$!
 pids+=("$isolated")

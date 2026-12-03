@@ -56,3 +56,21 @@ Script kiểm REST/WS từ Windows, bao gồm từ chối kết nối thiếu be
 - R2 và Vision giữ code cũ. Hai vấn đề kỹ thuật R2 vẫn theo dõi trong báo cáo R2.
 
 [Contract v0.1](M1_GATEWAY_CONTRACT.md) · [R2 blockers](R2_IMPLEMENTATION_REPORT.md)
+
+## M2 — Thử planning và execution
+
+Dùng cùng lệnh `start_gateway.sh` và bearer token ở trên. PowerShell sau đây tạo plan và thực thi plan đó. Mỗi request execution mới cần UUID riêng.
+
+```powershell
+$base = "http://${jetson}:8081"
+$headers = @{ Authorization = "Bearer $env:FR5_GATEWAY_TOKEN" }
+$planBody = @{ joint_positions_rad = @(0.35,0,0,0,0,0); velocity_scaling = 0.1 } | ConvertTo-Json
+$plan = Invoke-RestMethod -Method Post -Uri "$base/api/v1/plans" -Headers $headers -ContentType 'application/json' -Body $planBody
+$execBody = @{ plan_id = $plan.plan_id; request_id = [guid]::NewGuid().ToString() } | ConvertTo-Json
+$execution = Invoke-RestMethod -Method Post -Uri "$base/api/v1/executions" -Headers $headers -ContentType 'application/json' -Body $execBody
+Invoke-RestMethod -Uri "$base/api/v1/executions/$($execution.execution_id)" -Headers $headers
+# Để yêu cầu hủy execution đang chạy:
+Invoke-RestMethod -Method Post -Uri "$base/api/v1/executions/$($execution.execution_id)/cancel" -Headers $headers
+```
+
+Đọc [contract v0.2](M1_GATEWAY_CONTRACT.md#motion-gateway-v02) để xử lý stale state, plan hết hạn, request ID và outcome unknown.
