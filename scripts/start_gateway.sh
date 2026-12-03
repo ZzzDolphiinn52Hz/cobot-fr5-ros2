@@ -13,6 +13,8 @@ source "$gateway_home/install/local_setup.bash"
 runtime="$(mktemp -d /tmp/fr5-m1.XXXXXX)"
 export FR5_GATEWAY_SOCKET="$runtime/telemetry.sock"
 export FR5_MOTION_SOCKET="$runtime/motion.sock"
+export FR5_VISION_SOCKET="$runtime/vision.sock"
+printf "Vision IPC socket: %s\n" "$FR5_VISION_SOCKET"
 pids=()
 cleanup() {
     for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
@@ -55,4 +57,10 @@ wait -n "$motion" "$relay" "$backend"
 INNER
 isolated=$!
 pids+=("$isolated")
-wait -n "$server" "$isolated"
+if [[ "${FR5_VISION_ENABLED:-0}" == 1 ]]; then
+    source "${FR5_VISION_OVERLAY:-$HOME/fr5_vision_ws/install}/local_setup.bash"
+    env -u FR5_GATEWAY_TOKEN python3 -m fr5_gateway.vision_relay --ros-args         -p "calibration_file:=${FR5_CALIBRATION_FILE:-}"         -p "camera_serial:=${FR5_CAMERA_SERIAL:-}"         -p "base_frame:=${FR5_BASE_FRAME:-base_link}" &
+    vision=$!
+    pids+=("$vision")
+fi
+wait -n "${pids[@]}"

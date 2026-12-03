@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocke
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from .telemetry import Telemetry, VERSION
+from .vision import VisionRegistry
 
 PRIVATE_NETWORKS = tuple(ipaddress.ip_network(network)
                          for network in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
@@ -77,11 +78,25 @@ async def call_motion(path, request):
     return result['data']
 
 
-def create_app(path, token, motion_path=None):
+class VisionReceiver(asyncio.DatagramProtocol):
+    def __init__(self, state):
+        self.state = state
+
+    def datagram_received(self, data, _address):
+        if len(data) > 65507:
+            return
+        try:
+            self.state.update(json.loads(data))
+        except (ValueError, KeyError, TypeError, OverflowError):
+            return
+
+
+def create_app(path, token, motion_path=None, vision_path=None):
     if not token.strip() or any(character.isspace() for character in token):
         raise ValueError('FR5_GATEWAY_TOKEN must be a nonempty bearer token without whitespace')
     expected = f'Bearer {token}'.encode()
     state = Telemetry()
+    vision = VisionRegistry()
 
     def authorized(header):
         return hmac.compare_digest((header or '').encode(), expected)
@@ -100,9 +115,18 @@ def create_app(path, token, motion_path=None):
         loop = asyncio.get_running_loop()
         transport, _ = await loop.create_datagram_endpoint(
             lambda: LocalReceiver(state), local_addr=path, family=socket.AF_UNIX)
+        vision_transport = None
         try:
+            if vision_path:
+                if Path(vision_path).parent != directory or os.path.lexists(vision_path):
+                    raise RuntimeError('Invalid vision socket path')
+                vision_transport, _ = await loop.create_datagram_endpoint(
+                    lambda: VisionReceiver(vision), local_addr=vision_path, family=socket.AF_UNIX)
             yield
         finally:
+            if vision_transport:
+                vision_transport.close()
+                Path(vision_path).unlink(missing_ok=True)
             transport.close()
             Path(path).unlink(missing_ok=True)
 
@@ -138,6 +162,23 @@ def create_app(path, token, motion_path=None):
     async def cancel_execution(execution_id: str):
         return await call_motion(motion_path, {'method': 'cancel', 'id': execution_id})
 
+    @app.get('/api/v1/vision/objects', dependencies=[Depends(verify_rest)])
+    async def vision_objects():
+        return vision.snapshot()
+
+    @app.websocket('/ws/v1/vision')
+    async def vision_stream(websocket: WebSocket):
+        if not authorized(websocket.headers.get('authorization')):
+            await websocket.close(code=1008)
+            return
+        await websocket.accept()
+        try:
+            while True:
+                await websocket.send_json(vision.snapshot())
+                await asyncio.sleep(0.2)
+        except (WebSocketDisconnect, OSError):
+            pass
+
     @app.websocket('/ws/v1/telemetry')
     async def telemetry(websocket: WebSocket):
         if not authorized(websocket.headers.get('authorization')):
@@ -158,5 +199,5 @@ def main():
     host = ipaddress.IPv4Address(os.environ['FR5_GATEWAY_BIND'])
     if not any(host in network for network in PRIVATE_NETWORKS):
         raise ValueError('FR5_GATEWAY_BIND must be the IPv4 address of the private development LAN')
-    app = create_app(os.environ['FR5_GATEWAY_SOCKET'], os.environ['FR5_GATEWAY_TOKEN'], os.environ['FR5_MOTION_SOCKET'])
+    app = create_app(os.environ['FR5_GATEWAY_SOCKET'], os.environ['FR5_GATEWAY_TOKEN'], os.environ['FR5_MOTION_SOCKET'], os.environ['FR5_VISION_SOCKET'])
     uvicorn.run(app, host=str(host), port=8081, proxy_headers=False, ws='websockets')

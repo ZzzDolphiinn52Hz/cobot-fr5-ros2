@@ -63,3 +63,9 @@ Cập nhật 03/12/2026. **R1 — Compatibility Audit** đã có báo cáo và b
 **IMPLEMENTED, VERIFIED với GenericSystem trên Jetson** cho planning-only, execution trajectory được lưu tại server, WebSocket feedback và cancellation. Kiểm tra targeted gồm stale feedback, expired plan, start state thay đổi, request ID trùng và concurrent execution. ROS actions và JTC nằm trong namespace loopback. M1 telemetry schema 0.1 được giữ.
 
 M2 dùng cache RAM cho plan và idempotency trong phiên backend. Sau restart, client phải reconcile outcome và không tự gửi lại execution. Bằng chứng cùng các route nằm trong [Gateway Contract v0.2](ros2_motion/M1_GATEWAY_CONTRACT.md#motion-gateway-v02). Physical hardware tiếp tục **NOT AUTHORIZED**.
+
+### M3 — Vision Gateway
+
+**IMPLEMENTED, OFFLINE TESTED.** Object Registry, REST/WS v0.3, ROS relay và fixture mock đã được chuẩn bị. Ngày 04/12/2026 chạy 4/4 test offline cho registry và telemetry. Kiểm thử live Jetson/RealSense và TF2 còn pending.
+
+[Contract, lệnh chạy và kiểm thử còn lại](ros2_motion/M3_VISION_GATEWAY.md)

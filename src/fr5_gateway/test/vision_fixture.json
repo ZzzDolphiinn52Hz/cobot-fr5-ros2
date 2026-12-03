@@ -1,0 +1,1 @@
+{"source":"mock","timestamp":1796300000.0,"timestamp_clock":"ros","frame_id":"camera_color_optical_frame","calibration_valid":false,"calibration_id":null,"objects":[{"object_id":"red_01","class_name":"red","position_m":[0.1,0.02,0.5],"position_semantics":"visible_surface_sample","depth_valid":true,"grasp_candidate_valid":false}]}
