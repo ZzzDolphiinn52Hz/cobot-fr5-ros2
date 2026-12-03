@@ -43,3 +43,9 @@ Cập nhật 03/12/2026. **R1 — Compatibility Audit** đã có báo cáo và b
 - **R6 Physical Hardware — NOT AUTHORIZED**. Firmware chưa xác nhận, còn blocker stop/freshness và lifecycle. ARM64 chỉ qua build/link trong workspace audit với SDK cùng mốc.
 
 [Báo cáo R1](ros2_motion/R1_COMPATIBILITY_AUDIT_REPORT.md) · [Kế hoạch R2](ros2_motion/R2_IMPLEMENTATION_PLAN.md)
+
+### R2 — MoveIt 2 & Fake Hardware
+
+**IMPLEMENTED, HARDWARE VERIFIED trên Jetson với GenericSystem**, chờ Joint Architecture Review. Hai lượt chạy xác nhận planning-only, trajectory execution, joint feedback, invalid goal, cancellation và collision check. Vision hồi quy 41/41. Hai tiêu chí còn mở là từ chối planning/execution khi joint state stale và clean shutdown của move_group. Physical hardware vẫn **NOT AUTHORIZED**.
+
+[Báo cáo R2](ros2_motion/R2_IMPLEMENTATION_REPORT.md) · [Quick Start](ros2_motion/R2_QUICK_START.md) · [Benchmark](ros2_motion/R2_PERFORMANCE_BENCHMARK.md)

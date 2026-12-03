@@ -1,0 +1,5 @@
+repositories:
+  frcobot_ros2:
+    type: git
+    url: https://github.com/FAIR-INNOVATION/frcobot_ros2.git
+    version: eea6fb85abd4f3d6beb5913eaab37bf2161a220b
