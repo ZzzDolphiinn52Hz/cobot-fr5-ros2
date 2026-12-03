@@ -34,3 +34,12 @@ Mỗi cột phản ánh một loại bằng chứng. Dấu gạch ngang ở cộ
 | B8 — AI Detection & TensorRT | NOT STARTED | — | BLOCKED, thiếu model và runtime xác minh | BLOCKED | Cần model, class list, giấy phép, dữ liệu kiểm thử và phiên bản JetPack/CUDA/TensorRT | Engine chạy trên Jetson, đo độ đúng theo tập kiểm thử, latency/FPS và tài nguyên đạt ngưỡng đã chốt | [Launch hiện tại](../src/fr5_vision_bringup/launch/vision_pipeline.launch.py), [báo cáo môi trường](ENVIRONMENT_REPORT.md) |
 | B9 — Robot Base Frame Localization | NOT STARTED, đã có nền tảng TF ở B5 | — | BLOCKED bởi B5 | BLOCKED | JSON hiện dùng camera frame. Thiếu hiệu chuẩn thật và phép biến đổi output sang robot base | Xuất XYZ đúng frame robot base, đúng timestamp và calibration ID, kiểm tra sai số bằng điểm đo độc lập | [TF publisher](../src/fr5_camera_calibration/fr5_camera_calibration/node.py), [hợp đồng dữ liệu](VISION_INTEGRATION_CONTRACT.md) |
 | B10 — Performance & Acceptance | IMPLEMENTED, probe và quy trình ghi evidence | AUTOMATED TEST PASSED, 41/41 suite baseline | HARDWARE VERIFIED một phần, camera 600 s và 10 phút đầu log tài nguyên pipeline | HARDWARE VERIFIED một phần | Lần đo đầy đủ dừng trước thời lượng cấu hình nên thiếu tổng hợp FPS/latency pipeline. Thiếu đo sai số vật lý và thử mất kết nối thật | Hoàn tất probe 600 s với đầy đủ FPS, callback gap, latency quan sát được, tài nguyên và các ca mất dữ liệu. Đối chiếu dung sai và ký biên bản theo phạm vi | [Probe](../scripts/performance_probe.py), [benchmark](PERFORMANCE_BENCHMARK.md), [kiểm thử](../tests/test_baseline.py) |
+
+## Track R — ROS 2 Motion
+
+Cập nhật 03/12/2026. **R1 — Compatibility Audit** đã có báo cáo và bằng chứng kiểm tra trên Jetson, chờ System Architect và Project Owner nghiệm thu. Vision giữ baseline B3/B4 đã chấp nhận. Test Jetson đạt 41/41 trước và sau audit. Camera-only và pipeline live đều có dữ liệu, với bất thường về FPS RGB trong probe và lỗi localizer lúc shutdown được ghi riêng.
+
+- **R2 Fake Hardware — CONDITIONAL GO**, chờ duyệt R1, kiểm cấu hình và cô lập mock.
+- **R6 Physical Hardware — NOT AUTHORIZED**. Firmware chưa xác nhận, còn blocker stop/freshness và lifecycle. ARM64 chỉ qua build/link trong workspace audit với SDK cùng mốc.
+
+[Báo cáo R1](ros2_motion/R1_COMPATIBILITY_AUDIT_REPORT.md) · [Kế hoạch R2](ros2_motion/R2_IMPLEMENTATION_PLAN.md)
