@@ -40,6 +40,11 @@ def ros(monkeypatch):
         def __init__(self):
             super().__init__(joint_state=None, attached_collision_objects=[])
 
+    class Scene(Message):
+        def __init__(self):
+            super().__init__(is_diff=False, robot_state=State(),
+                             world=NS(collision_objects=[]))
+
     class Goal:
         def __init__(self, **kwargs):
             self.request = NS()
@@ -62,10 +67,10 @@ def ros(monkeypatch):
     module(monkeypatch, 'moveit_msgs.action', ExecuteTrajectory=NS(Goal=Goal), MoveGroup=NS(Goal=Goal))
     module(monkeypatch, 'moveit_msgs.msg', AttachedCollisionObject=Message,
            BoundingVolume=Message, CollisionObject=Collision, Constraints=Message,
-           OrientationConstraint=Position, PlanningScene=Message,
+           OrientationConstraint=Position, PlanningScene=Scene,
            PlanningSceneComponents=components, PositionConstraint=Position, RobotState=State)
     module(monkeypatch, 'moveit_msgs.srv', ApplyPlanningScene=service,
-           GetCartesianPath=service, GetPlanningScene=service)
+           GetCartesianPath=service, GetPlanningScene=service, GetStateValidity=service)
     module(monkeypatch, 'sensor_msgs.msg', JointState=Message)
     module(monkeypatch, 'shape_msgs.msg', SolidPrimitive=type('Primitive', (Message,), {'BOX': 1, 'SPHERE': 2}))
     name = 'fr5_task_planner.moveit_adapter'
@@ -88,6 +93,8 @@ def ros(monkeypatch):
             calls.append((path, copy.deepcopy(req)))
             if path == '/get_planning_scene':
                 return NS(scene=copy.deepcopy(initial))
+            if path == '/check_state_validity':
+                return NS(contacts=[])
             if path == '/apply_planning_scene':
                 return NS(success=True)
             return response
@@ -115,7 +122,7 @@ def test_native_adapter_plans_and_restores_scene_without_execution(ros):
     assert goal.planning_options.plan_only
     request = next(req for name, req in ros.calls if name == '/compute_cartesian_path')
     assert request.avoid_collisions and request.max_step == .005
-    assert request.waypoints[0].position.z == pytest.approx(.3)
+    assert request.waypoints[0].position.z == pytest.approx(.36)
     assert a.saved_scene is None
     assert ros.calls[-1][1].scene.world.collision_objects == []
 

@@ -53,9 +53,12 @@ class TaskPlanner:
                 scene = self.motion.detach(scene, object_id, state, place)
                 stages.append({'name': name, 'trajectory': []})
             else:
-                trajectory, end_state = self.motion.plan_pose(
-                    state, scene, poses[name], self.grasp.orientation_xyzw,
-                    cartesian=name in ('approach', 'lift', 'place', 'retreat'))
+                try:
+                    trajectory, end_state = self.motion.plan_pose(
+                        state, scene, poses[name], self.grasp.orientation_xyzw,
+                        cartesian=name in ('approach', 'lift', 'place', 'retreat'))
+                except ValueError as error:
+                    raise ValueError(f'{name}: {error}') from error
                 if not trajectory:
                     raise ValueError(f'No trajectory for {name}')
                 stages.append({'name': name, 'trajectory': trajectory})

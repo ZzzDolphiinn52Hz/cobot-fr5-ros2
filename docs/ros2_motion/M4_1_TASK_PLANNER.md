@@ -1,6 +1,6 @@
 # M4.1 — Deterministic Pick & Place
 
-**Offline implementation hoàn tất, ROS 2 live verification pending.** Package `fr5_task_planner` tái sử dụng TaskPlanner, GraspPlanner và TaskExecutor. Backend GenericSystem cung cấp adapter MoveIt và simulated gripper. Fixture dùng vật ảo trong `base_link`.
+**Live integration ngày 04/12/2026 đạt trên Jetson với GenericSystem.** Package `fr5_task_planner` tái sử dụng TaskPlanner, GraspPlanner và TaskExecutor. Backend GenericSystem cung cấp adapter MoveIt và simulated gripper. Fixture dùng vật ảo trong `base_link`.
 
 ## Luồng lập kế hoạch và execution
 
@@ -18,7 +18,7 @@ flowchart LR
 
 Task có tám stage `pre_grasp → approach → grasp → lift → transfer → place → release → retreat`. Mọi motion stage phải lập được trước khi trả task plan. Các stage truyền joint end state cho stage kế tiếp. Approach, lift, place và retreat dùng GetCartesianPath với collision checking, bước 5 mm và yêu cầu fraction ≥ 0,999. Pre-grasp và transfer dùng OMPL pose goals, top-down quaternion xyzw `[1,0,0,0]`. Trajectory thiếu timing hoặc lệch start state bị từ chối.
 
-Adapter đặt TCP giả định cách `wrist3_link` 0,10 m theo tool +Z. Collision geometry gripper là box 0,06 × 0,06 × 0,08 m, tâm ở tool Z=0,04 m. Vật ảo là cube cạnh 0,04 m, tọa độ pick/place chỉ **tâm cube**. Clearance 0,10 m. Đây là geometry cố định của PoC, cần kiểm tra reachability và collision ở live test.
+Adapter đặt TCP giả định cách `wrist3_link` 0,16 m theo tool +Z. Collision geometry gripper là box 0,06 × 0,06 × 0,06 m, tâm ở tool Z=0,10 m. Vật ảo là cube cạnh 0,04 m, tọa độ pick/place chỉ **tâm cube**. Clearance 0,10 m. Đây là geometry cố định của PoC, cần kiểm tra reachability và collision ở live test.
 
 Planning lấy scene ban đầu, áp scene giả định cho từng stage rồi khôi phục scene trong `finally`, bao gồm world và attachments. RobotState dùng joint state đầu vào từng stage. Những cập nhật planning scene này không gửi action execution. Task giữ reservation để M2 không dispatch motion trong thời gian planning. Nếu restore scene thất bại, reservation vẫn giữ để yêu cầu reconciliation.
 
@@ -83,4 +83,4 @@ Invoke-RestMethod -Method Post -Uri "$base/api/v1/tasks/executions/$($execution.
 
 Trước execute, kiểm tra joint feedback giữ nguyên sau planning và scene đã khôi phục. Sau execute, kiểm tra đủ sáu trajectory, scene attach sau grasp, detach sau release, gripper state và telemetry. Thử request ID lặp, concurrent M2 request, plan hết hạn, stale và cancel ở approach/lift. Chỉ chạy trong namespace GenericSystem đã qua preflight. Fixture tọa độ là đề xuất offline, live planner có thể từ chối nếu không đạt IK/collision; giữ lỗi đó làm evidence thay vì bỏ collision checking.
 
-R2 shutdown debt vẫn theo dõi tại [báo cáo R2](R2_IMPLEMENTATION_REPORT.md). Tất cả kiểm thử ROS live M4.1 đang pending.
+R2 shutdown debt vẫn theo dõi tại [báo cáo R2](R2_IMPLEMENTATION_REPORT.md). Task live đã đạt với fixture. Các ca task cancel ở từng stage, TF calibration vật lý và nhiều fixture khác chưa được nghiệm thu. Xem [báo cáo live](LIVE_INTEGRATION_REPORT.md).

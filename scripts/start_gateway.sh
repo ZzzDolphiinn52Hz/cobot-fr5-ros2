@@ -59,7 +59,14 @@ isolated=$!
 pids+=("$isolated")
 if [[ "${FR5_VISION_ENABLED:-0}" == 1 ]]; then
     source "${FR5_VISION_OVERLAY:-$HOME/fr5_vision_ws/install}/local_setup.bash"
-    env -u FR5_GATEWAY_TOKEN python3 -m fr5_gateway.vision_relay --ros-args         -p "calibration_file:=${FR5_CALIBRATION_FILE:-}"         -p "camera_serial:=${FR5_CAMERA_SERIAL:-}"         -p "base_frame:=${FR5_BASE_FRAME:-base_link}" &
+    vision_args=(--ros-args -p "base_frame:=${FR5_BASE_FRAME:-base_link}")
+    if [[ -n "${FR5_CALIBRATION_FILE:-}" ]]; then
+        vision_args+=(-p "calibration_file:=$FR5_CALIBRATION_FILE")
+    fi
+    if [[ -n "${FR5_CAMERA_SERIAL:-}" ]]; then
+        vision_args+=(-p "camera_serial:=$FR5_CAMERA_SERIAL")
+    fi
+    env -u FR5_GATEWAY_TOKEN python3 -m fr5_gateway.vision_relay "${vision_args[@]}" &
     vision=$!
     pids+=("$vision")
 fi

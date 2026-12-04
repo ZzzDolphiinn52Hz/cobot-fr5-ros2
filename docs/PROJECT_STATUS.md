@@ -72,6 +72,10 @@ M2 dùng cache RAM cho plan và idempotency trong phiên backend. Sau restart, c
 
 ### M4.1 — Task Planner
 
-**IMPLEMENTED, OFFLINE TESTED. ROS 2 live pending.** TaskPlanner, GraspPlanner và TaskExecutor được nối với MoveIt adapter, simulated gripper, planning scene và task API v0.4. Có 11/11 test offline với mock motion/ROS interfaces cùng Windows HTTP TestClient. Ownership, freshness, expiry, start state và idempotency dùng chung backend M2.
+**IMPLEMENTED, LIVE VERIFIED trên GenericSystem ngày 04/12/2026.** TaskPlanner, GraspPlanner và TaskExecutor được nối với MoveIt adapter, simulated gripper, planning scene và task API v0.4. Có 11/11 test offline với mock motion/ROS interfaces cùng Windows HTTP TestClient. Ownership, freshness, expiry, start state và idempotency dùng chung backend M2.
 
 [Contract, kiểm thử và live demo](ros2_motion/M4_1_TASK_PLANNER.md)
+
+### Live Integration — 04/12/2026
+
+M2 planning/execution/cancel đạt. M3 nhận RealSense D435 theo tên thiết bị thực tế, REST và WS ~4,95 Hz, stale/resume đạt. M4.1 hoàn thành đủ tám stage, terminal succeeded, cube được detach ở place. Motion namespace chỉ có loopback. Targeted tests planner/Gateway 21/21. [Kết quả và blocker](ros2_motion/LIVE_INTEGRATION_REPORT.md)

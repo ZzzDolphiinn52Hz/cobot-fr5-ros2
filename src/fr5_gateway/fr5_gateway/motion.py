@@ -4,6 +4,7 @@ import math
 import os
 import socketserver
 import threading
+import traceback
 import time
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -315,6 +316,7 @@ class Handler(socketserver.StreamRequestHandler):
         except ValueError as error:
             response = {'status': 422, 'error': str(error)}
         except Exception:
+            self.server.node.get_logger().error(traceback.format_exc())
             response = {'status': 503, 'error': 'Motion backend unavailable or request timed out'}
         self.wfile.write((json.dumps(response, allow_nan=False) + '\n').encode())
 

@@ -11,13 +11,13 @@ from moveit_msgs.action import ExecuteTrajectory, MoveGroup
 from moveit_msgs.msg import (AttachedCollisionObject, BoundingVolume, CollisionObject,
                              Constraints, OrientationConstraint, PlanningScene,
                              PlanningSceneComponents, PositionConstraint, RobotState)
-from moveit_msgs.srv import ApplyPlanningScene, GetCartesianPath, GetPlanningScene
+from moveit_msgs.srv import ApplyPlanningScene, GetCartesianPath, GetPlanningScene, GetStateValidity
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 
 JOINTS = [f'j{i}' for i in range(1, 7)]
 TIP = 'wrist3_link'
-TCP_OFFSET = 0.1
+TCP_OFFSET = 0.16
 TOOL_ID = 'telekin_simulated_gripper'
 
 
@@ -54,6 +54,7 @@ class MoveItAdapter:
         self.owner = owner
         self.wait = wait
         self.services = {
+            'validity': owner.create_client(GetStateValidity, '/check_state_validity'),
             'scene': owner.create_client(GetPlanningScene, '/get_planning_scene'),
             'apply': owner.create_client(ApplyPlanningScene, '/apply_planning_scene'),
             'cartesian': owner.create_client(GetCartesianPath, '/compute_cartesian_path'),
@@ -73,10 +74,50 @@ class MoveItAdapter:
         return self.wait(client.call_async(request), 20)
 
     def apply(self, scene):
+        # MoveIt can retain an object in world and attached state across updates.
+        # Remove only this task's geometry before installing the intended snapshot.
+        if self.object_id:
+            cleanup = PlanningScene()
+            cleanup.is_diff = True
+            cleanup.robot_state.is_diff = True
+            query = GetPlanningScene.Request()
+            query.components.components = 4 | 16
+            existing = self.service('scene', query).scene
+            for obj in existing.world.collision_objects:
+                if obj.id in (self.object_id, TOOL_ID):
+                    cleanup.world.collision_objects.append(
+                        CollisionObject(id=obj.id, operation=CollisionObject.REMOVE))
+            for attached in existing.robot_state.attached_collision_objects:
+                if attached.object.id in (self.object_id, TOOL_ID):
+                    cleanup.robot_state.attached_collision_objects.append(
+                        AttachedCollisionObject(link_name=TIP, object=CollisionObject(
+                            id=attached.object.id, operation=CollisionObject.REMOVE)))
+            if cleanup.world.collision_objects or cleanup.robot_state.attached_collision_objects:
+                request = ApplyPlanningScene.Request()
+                request.scene = cleanup
+                if not self.service('apply', request).success:
+                    raise RuntimeError('Planning scene geometry cleanup rejected')
         request = ApplyPlanningScene.Request()
         request.scene = scene
         if not self.service('apply', request).success:
             raise RuntimeError('Planning scene update rejected')
+        attached_ids = {a.object.id for a in scene.robot_state.attached_collision_objects}
+        if attached_ids:
+            query = GetPlanningScene.Request()
+            query.components.components = 16
+            actual = self.service('scene', query).scene
+            remove = PlanningScene()
+            remove.is_diff = True
+            remove.robot_state.is_diff = True
+            remove.world.collision_objects = [
+                CollisionObject(id=o.id, operation=CollisionObject.REMOVE)
+                for o in actual.world.collision_objects if o.id in attached_ids]
+            if remove.world.collision_objects:
+                request = ApplyPlanningScene.Request()
+                request.scene = remove
+                if not self.service('apply', request).success:
+                    raise RuntimeError('Attached object remained in world')
+
 
     @contextmanager
     def planning_session(self):
@@ -104,7 +145,7 @@ class MoveItAdapter:
             obj for obj in scene.world.collision_objects if obj.id != self.object_id]
         scene.world.collision_objects.append(box(self.object_id, 'base_link', pick, [0.04]*3))
         tool = AttachedCollisionObject(link_name=TIP, touch_links=[TIP])
-        tool.object = box(TOOL_ID, TIP, [0.0, 0.0, 0.04], [0.06, 0.06, 0.08])
+        tool.object = box(TOOL_ID, TIP, [0.0, 0.0, 0.10], [0.06, 0.06, 0.06])
         scene.robot_state.attached_collision_objects = [
             obj for obj in scene.robot_state.attached_collision_objects if obj.object.id != TOOL_ID]
         scene.robot_state.attached_collision_objects.append(tool)
@@ -151,7 +192,12 @@ class MoveItAdapter:
                 request.max_acceleration_scaling_factor = 0.1
             response = self.service('cartesian', request)
             if response.error_code.val != 1 or response.fraction < 0.999:
-                raise ValueError(f'Incomplete Cartesian path: {response.fraction}')
+                check = GetStateValidity.Request()
+                check.robot_state = request.start_state
+                check.group_name = request.group_name
+                validity = self.service('validity', check)
+                contacts = [(c.contact_body_1, c.contact_body_2) for c in validity.contacts]
+                raise ValueError(f'Incomplete Cartesian path: {response.fraction}; start contacts: {contacts}')
             native = response.solution
         else:
             goal = MoveGroup.Goal()
