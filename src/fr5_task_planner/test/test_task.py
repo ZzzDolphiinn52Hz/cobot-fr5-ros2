@@ -61,3 +61,22 @@ def test_task_plans_all_stages_and_propagates_state():
 def test_invalid_position_is_rejected():
     with pytest.raises(ValueError):
         TaskPlanner(FakeMotion()).plan('item', [float('nan'), 0, 0], [0, 0, 0], 0)
+
+
+def test_planning_failure_returns_no_task_and_never_executes():
+    motion = FakeMotion()
+    def fail(*args, **kwargs):
+        raise ValueError('unreachable')
+    motion.plan_pose = fail
+    with pytest.raises(ValueError, match='unreachable'):
+        TaskPlanner(motion).plan('cube', [.4,0,.2], [.3,0,.2], 0)
+    assert not motion.attached
+
+
+def test_cancel_before_dispatch_sends_no_trajectory():
+    motion = FakeMotion()
+    plan = TaskPlanner(motion).plan('cube', [.4,0,.2], [.3,0,.2], 0)
+    motion.execute_trajectory = lambda _: pytest.fail('trajectory dispatched after cancel')
+    runner = TaskExecutor(motion, SimulatedGripper())
+    runner.cancel()
+    assert runner.execute(plan, lambda *_: None) == ('cancelled', [])

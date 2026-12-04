@@ -53,19 +53,46 @@ class PlanRequest(BaseModel):
         return value
 
 
+class TaskPlanRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    object_id: str
+    pick_position_m: list[float]
+    place_position_m: list[float]
+
+    @field_validator('object_id')
+    @classmethod
+    def validate_object(cls, value):
+        if not value.strip() or len(value) > 80:
+            raise ValueError('object_id must have 1–80 characters')
+        return value
+
+    @field_validator('pick_position_m', 'place_position_m')
+    @classmethod
+    def validate_position(cls, value):
+        if len(value) != 3 or not all(math.isfinite(v) for v in value):
+            raise ValueError('Three finite coordinates required')
+        return value
+
+
+class TaskExecutionRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    task_plan_id: str
+    request_id: str
+
+
 class ExecutionRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     plan_id: str
     request_id: str
 
 
-async def call_motion(path, request):
+async def call_motion(path, request, timeout=22):
     writer = None
     try:
-        reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(path), 2)
+        reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(path, limit=4 * 1024 * 1024), 2)
         writer.write((json.dumps(request, allow_nan=False) + '\n').encode())
         await writer.drain()
-        data = await asyncio.wait_for(reader.readline(), 22)
+        data = await asyncio.wait_for(reader.readline(), timeout)
         result = json.loads(data)
     except (OSError, asyncio.TimeoutError, ValueError):
         raise HTTPException(503, 'Motion backend unavailable or outcome unknown')
@@ -161,6 +188,24 @@ def create_app(path, token, motion_path=None, vision_path=None):
     @app.post('/api/v1/executions/{execution_id}/cancel', dependencies=[Depends(verify_rest)])
     async def cancel_execution(execution_id: str):
         return await call_motion(motion_path, {'method': 'cancel', 'id': execution_id})
+
+    @app.post('/api/v1/tasks/plans', dependencies=[Depends(verify_rest)])
+    async def create_task_plan(body: TaskPlanRequest):
+        result = await call_motion(motion_path, {'method': 'task_plan', 'body': body.model_dump()}, timeout=140)
+        result['session_id'] = state.session
+        return result
+
+    @app.post('/api/v1/tasks/executions', dependencies=[Depends(verify_rest)])
+    async def execute_task(body: TaskExecutionRequest):
+        return await call_motion(motion_path, {'method': 'task_execute', 'body': body.model_dump()})
+
+    @app.get('/api/v1/tasks/executions/{execution_id}', dependencies=[Depends(verify_rest)])
+    async def task_status(execution_id: str):
+        return await call_motion(motion_path, {'method': 'task_get', 'id': execution_id})
+
+    @app.post('/api/v1/tasks/executions/{execution_id}/cancel', dependencies=[Depends(verify_rest)])
+    async def task_cancel(execution_id: str):
+        return await call_motion(motion_path, {'method': 'task_cancel', 'id': execution_id})
 
     @app.get('/api/v1/vision/objects', dependencies=[Depends(verify_rest)])
     async def vision_objects():

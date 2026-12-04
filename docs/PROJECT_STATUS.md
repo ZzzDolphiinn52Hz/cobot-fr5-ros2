@@ -72,4 +72,6 @@ M2 dùng cache RAM cho plan và idempotency trong phiên backend. Sau restart, c
 
 ### M4.1 — Task Planner
 
-**IN PROGRESS.** Có khung lập kế hoạch tám stage và simulated gripper với 2/2 test mock offline. MoveIt adapter, task API v0.4, execution ownership và live GenericSystem vẫn pending. [Checkpoint M4.1](ros2_motion/M4_1_TASK_PLANNER.md)
+**IMPLEMENTED, OFFLINE TESTED. ROS 2 live pending.** TaskPlanner, GraspPlanner và TaskExecutor được nối với MoveIt adapter, simulated gripper, planning scene và task API v0.4. Có 11/11 test offline với mock motion/ROS interfaces cùng Windows HTTP TestClient. Ownership, freshness, expiry, start state và idempotency dùng chung backend M2.
+
+[Contract, kiểm thử và live demo](ros2_motion/M4_1_TASK_PLANNER.md)

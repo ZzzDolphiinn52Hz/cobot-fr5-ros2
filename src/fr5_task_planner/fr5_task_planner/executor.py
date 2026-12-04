@@ -25,6 +25,8 @@ class TaskExecutor:
 
     def execute(self, plan, on_stage):
         completed = []
+        if self.cancelled.is_set():
+            return 'cancelled', completed
         self.motion.add_object(plan['object_id'], plan['pick_position_m'])
         for stage in plan['stages']:
             if self.cancelled.is_set():
@@ -39,7 +41,11 @@ class TaskExecutor:
                 self.motion.detach_object(plan['object_id'], plan['place_position_m'])
             else:
                 result = self.motion.execute_trajectory(stage['trajectory'])
+                if result == 'cancelled':
+                    return 'cancelled', completed
+                if result == 'unknown':
+                    return 'unknown', completed
                 if result != 'succeeded':
-                    return ('cancelled' if self.cancelled.is_set() else 'failed'), completed
+                    return 'failed', completed
             completed.append(name)
         return 'succeeded', completed

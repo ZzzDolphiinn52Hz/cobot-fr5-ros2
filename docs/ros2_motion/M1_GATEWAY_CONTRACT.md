@@ -63,3 +63,7 @@ Lặp `request_id` với cùng plan trong cùng session trả lại execution đ
 Các status gồm `accepted`, `executing`, `succeeded`, `failed`, `cancel_requested`, `cancelled`, `unknown`. `cancel_requested` là yêu cầu đang xử lý. Trong namespace mock độc quyền, executor yêu cầu cancel MoveIt và JTC, chờ kết quả action trước khi báo `cancelled`. Kết quả này phản ánh GenericSystem. Outcome `unknown` giữ chặn execution tiếp theo trong phiên.
 
 HTTP process gọi backend qua Unix stream socket trong cùng private directory với socket telemetry. Cả MoveIt actions lẫn controller cancellation đều ở namespace Fake Hardware. TLS, durable idempotency, scene revision và xác nhận dừng phần cứng thuộc phạm vi sau.
+
+## Task Gateway v0.4
+
+Các route task plan/execute/status/cancel, geometry PoC và quy tắc ownership được mô tả trong [Task Planner v0.4](M4_1_TASK_PLANNER.md#contract-v04). Những API đã có tiếp tục dùng schema tương ứng. Kiểm thử task live GenericSystem đang pending.

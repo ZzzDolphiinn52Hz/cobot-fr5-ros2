@@ -21,6 +21,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 
 from .telemetry import JOINTS, MAX_AGE_NS, ordered_positions
+from fr5_task_planner.manager import TaskError
 
 PLAN_LIFETIME = 60.0
 START_TOLERANCE = 0.02
@@ -57,6 +58,9 @@ class Motion(Node):
         self.move = ActionClient(self, MoveGroup, '/move_action')
         self.execute = ActionClient(self, ExecuteTrajectory, '/execute_trajectory')
         self.controller_cancel = self.create_client(CancelGoal, '/fairino5_controller/follow_joint_trajectory/_action/cancel_goal')
+        from fr5_task_planner.manager import TaskManager
+        from fr5_task_planner.moveit_adapter import MoveItAdapter
+        self.tasks = TaskManager(self, MoveItAdapter(self, wait_future))
         self.create_subscription(JointState, '/joint_states', self.receive, qos_profile_sensor_data)
 
     def receive(self, message):
@@ -87,6 +91,8 @@ class Motion(Node):
             raise RequestError(422, 'Expected six finite joint positions and velocity scaling in (0, 1]')
         with self.plan_lock:
             with self.lock:
+                if self.active_id:
+                    raise RequestError(409, 'Another operation owns motion')
                 start = self.fresh_positions()
             goal = MoveGroup.Goal()
             goal.request.group_name = 'fairino5_v6_group'
@@ -148,6 +154,8 @@ class Motion(Node):
         except (TypeError, ValueError, AttributeError):
             raise RequestError(422, 'plan_id and request_id must be UUIDs')
         with self.lock:
+            if hasattr(self, 'tasks') and request_id in self.tasks.requests:
+                raise RequestError(409, 'request_id already used by a task execution')
             if request_id in self.requests:
                 old = self.executions[self.requests[request_id]]
                 if old['plan_id'] != plan_id:
@@ -279,11 +287,19 @@ class IPC(socketserver.ThreadingUnixStreamServer):
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.request.settimeout(20)
+        self.request.settimeout(150)
         try:
             data = json.loads(self.rfile.readline(65537))
             method = data['method']
-            if method == 'plan':
+            if method == 'task_plan':
+                result = self.server.node.tasks.plan(data['body'])
+            elif method == 'task_execute':
+                result = self.server.node.tasks.start(data['body'])
+            elif method == 'task_get':
+                result = self.server.node.tasks.get(data['id'])
+            elif method == 'task_cancel':
+                result = self.server.node.tasks.cancel(data['id'])
+            elif method == 'plan':
                 result = self.server.node.plan(data['body'])
             elif method == 'execute':
                 result = self.server.node.start(data['body'])
@@ -294,8 +310,10 @@ class Handler(socketserver.StreamRequestHandler):
             else:
                 raise RequestError(404, 'Unknown operation')
             response = {'status': 200, 'data': result}
-        except RequestError as error:
+        except (RequestError, TaskError) as error:
             response = {'status': error.status, 'error': str(error)}
+        except ValueError as error:
+            response = {'status': 422, 'error': str(error)}
         except Exception:
             response = {'status': 503, 'error': 'Motion backend unavailable or request timed out'}
         self.wfile.write((json.dumps(response, allow_nan=False) + '\n').encode())
