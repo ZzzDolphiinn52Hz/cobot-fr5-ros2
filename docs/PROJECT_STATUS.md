@@ -79,3 +79,9 @@ M2 dùng cache RAM cho plan và idempotency trong phiên backend. Sau restart, c
 ### Live Integration — 04/12/2026
 
 M2 planning/execution/cancel đạt. M3 nhận RealSense D435 theo tên thiết bị thực tế, REST và WS ~4,95 Hz, stale/resume đạt. M4.1 hoàn thành đủ tám stage, terminal succeeded, cube được detach ở place. Motion namespace chỉ có loopback. Targeted tests planner/Gateway 21/21. [Kết quả và blocker](ros2_motion/LIVE_INTEGRATION_REPORT.md)
+
+### M4.2a — Simulated Vision Pick & Place
+
+**IMPLEMENTED, LIVE VERIFIED trên GenericSystem.** ID mô phỏng được resolve server-side, scene/registry cập nhật khi attach, FK movement và placement. Demo đủ tám stage succeeded, final pose khớp scene. Targeted tests đạt 28/28. Nguồn thật/mô phỏng tách riêng và calibration mô phỏng luôn false.
+
+[Contract v0.5, lệnh chạy và bằng chứng](ros2_motion/M4_2A_SIMULATED_VISION.md)

@@ -61,7 +61,14 @@ class Motion(Node):
         self.controller_cancel = self.create_client(CancelGoal, '/fairino5_controller/follow_joint_trajectory/_action/cancel_goal')
         from fr5_task_planner.manager import TaskManager
         from fr5_task_planner.moveit_adapter import MoveItAdapter
+        from fr5_task_planner.simulated_objects import SimulatedObjects
+        from moveit_msgs.srv import GetPositionFK
+        self.simulated_objects = SimulatedObjects() if os.environ.get('FR5_SIMULATED_VISION') == '1' else None
+        self.sim_scene_ready = False
+        self.fk_pending = False
+        self.sim_fk = self.create_client(GetPositionFK, '/compute_fk')
         self.tasks = TaskManager(self, MoveItAdapter(self, wait_future))
+        self.create_timer(0.1, self.simulated_feedback)
         self.create_subscription(JointState, '/joint_states', self.receive, qos_profile_sensor_data)
 
     def receive(self, message):
@@ -75,6 +82,81 @@ class Motion(Node):
                 self.positions = values
                 self.stamp = stamp
                 self.received = time.monotonic_ns()
+                if self.simulated_objects and not any(o['state'] == 'attached' for o in self.simulated_objects.objects.values()):
+                    self.simulated_objects.heartbeat(stamp)
+
+    def simulated_snapshot(self):
+        if self.simulated_objects is None:
+            raise RequestError(409, 'Simulated vision is disabled')
+        if not self.sim_scene_ready:
+            with self.plan_lock:
+                with self.lock:
+                    if self.active_id:
+                        raise RequestError(409, 'Motion busy during simulated scene initialization')
+                    self.fresh_positions()
+                    self.active_id = 'simulated-scene-initialization'
+                try:
+                    from moveit_msgs.msg import PlanningScene
+                    from fr5_task_planner.moveit_adapter import box
+                    from moveit_msgs.srv import ApplyPlanningScene
+                    scene = PlanningScene()
+                    scene.is_diff = True
+                    scene.robot_state.is_diff = True
+                    for obj in self.simulated_objects.objects.values():
+                        scene.world.collision_objects.append(box(
+                            'telekin_task_' + obj['object_id'], 'base_link',
+                            obj['position_m'], obj['dimensions_m']))
+                    request = ApplyPlanningScene.Request()
+                    request.scene = scene
+                    if not self.tasks.adapter.service('apply', request).success:
+                        raise RuntimeError('Simulated scene initialization failed')
+                    self.sim_scene_ready = True
+                finally:
+                    with self.lock:
+                        self.active_id = None
+        with self.lock:
+            return self.simulated_objects.snapshot()
+
+    def simulated_feedback(self):
+        if self.simulated_objects is None:
+            return
+        with self.lock:
+            attached = [o for o in self.simulated_objects.objects.values() if o['state'] == 'attached']
+            if not attached or self.fk_pending or not self.sim_fk.service_is_ready():
+                return
+            try:
+                positions = self.fresh_positions()
+            except RequestError:
+                return
+            object_id, revision = attached[0]['object_id'], attached[0]['revision']
+            stamp = self.stamp
+            self.fk_pending = True
+        from moveit_msgs.srv import GetPositionFK
+        from fr5_task_planner.moveit_adapter import robot_state, TIP
+        request = GetPositionFK.Request()
+        request.header.frame_id = 'base_link'
+        request.fk_link_names = [TIP]
+        request.robot_state = robot_state(positions)
+        future = self.sim_fk.call_async(request)
+
+        def completed(result):
+            try:
+                response = result.result()
+                if response.error_code.val == 1 and response.pose_stamped:
+                    from fr5_task_planner.moveit_adapter import TCP_OFFSET
+                    pose = response.pose_stamped[0].pose
+                    q, p = pose.orientation, pose.position
+                    xyz = [p.x + TCP_OFFSET * 2*(q.x*q.z+q.y*q.w),
+                           p.y + TCP_OFFSET * 2*(q.y*q.z-q.x*q.w),
+                           p.z + TCP_OFFSET * (1-2*(q.x*q.x+q.y*q.y))]
+                    with self.lock:
+                        self.simulated_objects.move_attached(object_id, xyz, [q.x,q.y,q.z,q.w], revision)
+                        self.simulated_objects.heartbeat(stamp)
+            except Exception as error:
+                self.get_logger().warning(f'Simulated object FK unavailable: {error}')
+            finally:
+                self.fk_pending = False
+        future.add_done_callback(completed)
 
     def fresh_positions(self):
         if (self.positions is None or time.time_ns() - self.stamp >= MAX_AGE_NS
@@ -292,7 +374,11 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             data = json.loads(self.rfile.readline(65537))
             method = data['method']
-            if method == 'task_plan':
+            if method == 'simulated_objects':
+                result = self.server.node.simulated_snapshot()
+            elif method == 'task_plan':
+                if 'pick_position_m' not in data['body']:
+                    self.server.node.simulated_snapshot()
                 result = self.server.node.tasks.plan(data['body'])
             elif method == 'task_execute':
                 result = self.server.node.tasks.start(data['body'])

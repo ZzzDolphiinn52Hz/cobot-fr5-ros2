@@ -33,6 +33,16 @@ class TaskManager:
                 if self.owner.active_id:
                     raise TaskError(409, 'Another operation owns motion')
                 start = self.owner.fresh_positions()
+                selected = None
+                registry = getattr(self.owner, 'simulated_objects', None)
+                if registry and data.get('object_id') in registry.objects and 'pick_position_m' in data:
+                    raise TaskError(422, 'Simulated object pick pose must be resolved server-side')
+                if 'pick_position_m' not in data:
+                    registry = getattr(self.owner, 'simulated_objects', None)
+                    if registry is None:
+                        raise TaskError(409, 'Simulated vision is disabled')
+                    selected = registry.resolve(data.get('object_id'))
+                    data = {**data, 'pick_position_m': selected['position_m']}
                 reservation = 'task-plan:' + str(uuid4())
                 self.owner.active_id = reservation
             try:
@@ -46,7 +56,7 @@ class TaskManager:
                     if any(abs(a-b) > TOLERANCE for a, b in zip(start, current)):
                         raise TaskError(409, 'Joint state changed during planning')
                     task_id = str(uuid4())
-                    self.plans[task_id] = {'task': task, 'deadline': time.monotonic() + LIFETIME}
+                    self.plans[task_id] = {'object_revision': selected['revision'] if selected else None, 'task': task, 'deadline': time.monotonic() + LIFETIME}
                 expires = datetime.now(timezone.utc) + timedelta(seconds=LIFETIME)
                 return {'task_plan_id': task_id, 'session_id': self.owner.session,
                         'status': 'planned', 'expires_at': expires.isoformat().replace('+00:00', 'Z'),
@@ -88,6 +98,10 @@ class TaskManager:
             if time.monotonic() >= plan['deadline']:
                 raise TaskError(409, 'Task plan expired')
             current = self.owner.fresh_positions()
+            if plan.get('object_revision') is not None:
+                obj = self.owner.simulated_objects.resolve(plan['task']['object_id'])
+                if obj['revision'] != plan['object_revision'] or obj['position_m'] != plan['task']['pick_position_m']:
+                    raise TaskError(409, 'Simulated object changed since planning')
             if any(abs(a-b) > TOLERANCE for a, b in zip(plan['task']['start_state'], current)):
                 raise TaskError(409, 'Start state changed')
             ident = str(uuid4())

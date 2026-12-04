@@ -116,7 +116,9 @@ class MoveItAdapter:
                 request = ApplyPlanningScene.Request()
                 request.scene = remove
                 if not self.service('apply', request).success:
-                    raise RuntimeError('Attached object remained in world')
+                    remaining = self.service('scene', query).scene.world.collision_objects
+                    if any(o.id in attached_ids for o in remaining):
+                        raise RuntimeError('Attached object remained in world')
 
 
     @contextmanager
@@ -257,10 +259,18 @@ class MoveItAdapter:
     def attach_object(self, object_id):
         self.current_scene = self.attach(self.current_scene, object_id, None)
         self.apply(self.current_scene)
+        registry = getattr(self.owner, 'simulated_objects', None)
+        if registry and object_id in registry.objects:
+            with self.owner.lock:
+                registry.attach(object_id)
 
     def detach_object(self, object_id, place):
         self.current_scene = self.detach(self.current_scene, object_id, None, place)
         self.apply(self.current_scene)
+        registry = getattr(self.owner, 'simulated_objects', None)
+        if registry and object_id in registry.objects:
+            with self.owner.lock:
+                registry.place(object_id, place)
 
     def execute_trajectory(self, trajectory):
         if self.cancel_event.is_set():

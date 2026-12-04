@@ -12,6 +12,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, field_validator
+from typing import Literal
 
 from .telemetry import Telemetry, VERSION
 from .vision import VisionRegistry
@@ -56,7 +57,7 @@ class PlanRequest(BaseModel):
 class TaskPlanRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     object_id: str
-    pick_position_m: list[float]
+    pick_position_m: list[float] | None = None
     place_position_m: list[float]
 
     @field_validator('object_id')
@@ -69,6 +70,8 @@ class TaskPlanRequest(BaseModel):
     @field_validator('pick_position_m', 'place_position_m')
     @classmethod
     def validate_position(cls, value):
+        if value is None:
+            return value
         if len(value) != 3 or not all(math.isfinite(v) for v in value):
             raise ValueError('Three finite coordinates required')
         return value
@@ -161,11 +164,11 @@ def create_app(path, token, motion_path=None, vision_path=None):
 
     @app.get('/api/v1/health', dependencies=[Depends(verify_rest)])
     async def health():
-        return {'status': 'ok', 'version': '0.2'}
+        return {'status': 'ok', 'version': '0.5'}
 
     @app.get('/api/v1/capabilities', dependencies=[Depends(verify_rest)])
     async def capabilities():
-        return {'schema_version': '0.2', 'hardware_mode': 'fake', 'telemetry': True, 'planning': True, 'execution': True}
+        return {'schema_version': '0.5', 'hardware_mode': 'fake', 'telemetry': True, 'planning': True, 'execution': True}
 
     @app.get('/api/v1/robot/state', dependencies=[Depends(verify_rest)])
     async def robot_state():
@@ -191,7 +194,7 @@ def create_app(path, token, motion_path=None, vision_path=None):
 
     @app.post('/api/v1/tasks/plans', dependencies=[Depends(verify_rest)])
     async def create_task_plan(body: TaskPlanRequest):
-        result = await call_motion(motion_path, {'method': 'task_plan', 'body': body.model_dump()}, timeout=140)
+        result = await call_motion(motion_path, {'method': 'task_plan', 'body': body.model_dump(exclude_none=True)}, timeout=140)
         result['session_id'] = state.session
         return result
 
@@ -208,18 +211,28 @@ def create_app(path, token, motion_path=None, vision_path=None):
         return await call_motion(motion_path, {'method': 'task_cancel', 'id': execution_id})
 
     @app.get('/api/v1/vision/objects', dependencies=[Depends(verify_rest)])
-    async def vision_objects():
+    async def vision_objects(source: Literal['real', 'simulated'] = 'real'):
+        if source == 'simulated':
+            return await call_motion(motion_path, {'method': 'simulated_objects'})
         return vision.snapshot()
 
     @app.websocket('/ws/v1/vision')
-    async def vision_stream(websocket: WebSocket):
+    async def vision_stream(websocket: WebSocket, source: Literal['real', 'simulated'] = 'real'):
         if not authorized(websocket.headers.get('authorization')):
             await websocket.close(code=1008)
             return
         await websocket.accept()
         try:
             while True:
-                await websocket.send_json(vision.snapshot())
+                if source == 'simulated':
+                    try:
+                        snapshot = await call_motion(motion_path, {'method': 'simulated_objects'})
+                    except HTTPException as error:
+                        await websocket.close(code=1013, reason=error.detail)
+                        return
+                else:
+                    snapshot = vision.snapshot()
+                await websocket.send_json(snapshot)
                 await asyncio.sleep(0.2)
         except (WebSocketDisconnect, OSError):
             pass

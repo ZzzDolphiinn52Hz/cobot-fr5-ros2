@@ -67,3 +67,7 @@ HTTP process gọi backend qua Unix stream socket trong cùng private directory 
 ## Task Gateway v0.4
 
 Các route task plan/execute/status/cancel, geometry PoC và quy tắc ownership được mô tả trong [Task Planner v0.4](M4_1_TASK_PLANNER.md#contract-v04). Những API đã có tiếp tục dùng schema tương ứng. Kiểm thử task live GenericSystem đang pending.
+
+## Simulated Vision v0.5
+
+[Contract M4.2a](M4_2A_SIMULATED_VISION.md) bổ sung nguồn `simulated` trên Vision REST/WS và task planning bằng object_id + destination. Health/capabilities báo v0.5. Vision camera thật giữ schema v0.3. Calibration mô phỏng luôn false.
