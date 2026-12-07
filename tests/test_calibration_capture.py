@@ -226,12 +226,39 @@ def test_segment_drops_sparse_and_high_rms_frames():
 
 def test_segment_requires_minimum_duration_and_splits_gaps_and_drift():
     assert segment(synthetic_frames(10), min_duration_s=3.0) == []  # 1.8 s only
-    long_gap = synthetic_frames(20) + synthetic_frames(20, start=10.0)  # same pose, 6 s without frames
-    assert len(segment(long_gap, min_duration_s=3.0, max_gap_s=1.0)) == 2
+    long_gap = synthetic_frames(20) + synthetic_frames(20, start=10.0)  # same pose, 6 s without frames: merged
+    assert len(segment(long_gap, min_duration_s=3.0, max_gap_s=1.0)) == 1
+    moved_after_gap = synthetic_frames(20) + synthetic_frames(20, start=10.0, shift=0.05)
+    assert len(segment(moved_after_gap, min_duration_s=3.0, max_gap_s=1.0)) == 2
     drifting = synthetic_frames(40, drift=0.001)  # 1 mm per frame never stays within 3 mm of the mean
     assert segment(drifting, tolerance_m=0.003, min_duration_s=3.0) == []
     with pytest.raises(ValueError):
         segment([], tolerance_m=0)
+
+
+def test_same_pose_after_occlusion_gap_is_one_placement():
+    frames = synthetic_frames(10, start=0.0) + synthetic_frames(10, start=3.8)  # 2 s gap, same pose
+    placements = segment(frames, min_duration_s=3.0, max_gap_s=1.0)
+    assert len(placements) == 1
+    assert placements[0]['frame_count'] == 20 and placements[0]['start_offset_s'] == 0.0
+    assert placements[0]['duration_s'] == pytest.approx(1.8 + 1.8)  # the 2 s occlusion is not observed time
+    assert segment(synthetic_frames(10) + synthetic_frames(10, start=3.8), min_duration_s=4.0) == []
+
+
+def test_pose_a_then_b_then_a_stays_three_placements():
+    frames = (synthetic_frames(20, start=0.0) + synthetic_frames(20, start=10.0, shift=0.05)
+              + synthetic_frames(20, start=20.0))
+    placements = segment(frames, min_duration_s=3.0, max_gap_s=1.0)
+    assert [round(p['start_offset_s']) for p in placements] == [0, 10, 20]
+    short_b = synthetic_frames(20, start=0.0) + synthetic_frames(5, start=10.0, shift=0.05) + synthetic_frames(20, start=20.0)
+    assert len(segment(short_b, min_duration_s=3.0, max_gap_s=1.0)) == 2  # B is too short, but still separates A from A
+
+
+def test_fifty_mm_move_still_splits_with_offsets():
+    frames = synthetic_frames(20, start=5.0) + synthetic_frames(20, start=9.0, shift=0.05)  # moved 50 mm, no gap
+    placements = segment(frames, min_duration_s=3.0, max_gap_s=1.0)
+    assert len(placements) == 2
+    assert [p['start_offset_s'] for p in placements] == pytest.approx([0.0, 4.0])
 
 
 def test_segment_orders_by_time_and_reports_std_in_mm():

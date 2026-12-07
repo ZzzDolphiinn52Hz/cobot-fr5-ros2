@@ -84,6 +84,9 @@ def main():
             doc = to_document(header, placements, settings, source)
             doc['parent_frame'] = args.parent_frame
             write_new(out, doc)
+            print(f'{"#":>3} {"start_offset_s":>14} {"duration_s":>10} {"frames":>7} {"corners":>8}')
+            for p in placements:
+                print(f"{p['index']:>3} {p['start_offset_s']:>14.1f} {p['duration_s']:>10.1f} {p['frame_count']:>7} {p['corner_count']:>8}")
             print(f'{len(frames)} frames -> {len(placements)} placements; no robot reference included, calibration not valid')
         elif args.command == 'collect':
             camera, robot = [], []

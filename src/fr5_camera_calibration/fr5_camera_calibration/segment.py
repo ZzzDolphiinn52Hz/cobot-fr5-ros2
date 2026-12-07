@@ -47,6 +47,7 @@ class _Run:
         self.frames = [frame]
         self.sums = {i: p.copy() for i, p in frame['corners'].items()}
         self.counts = {i: 1 for i in frame['corners']}
+        self.gap_s = 0.0
 
     def mean(self):
         return {i: self.sums[i] / self.counts[i] for i in self.sums}
@@ -56,6 +57,18 @@ class _Run:
         for i, p in frame['corners'].items():
             self.sums[i] = self.sums.get(i, 0.0) + p
             self.counts[i] = self.counts.get(i, 0) + 1
+
+    def merge(self, other):
+        """Append a later run of the same pose; the occluded gap does not count as observed time."""
+        self.gap_s += other.start - self.end + other.gap_s
+        self.frames.extend(other.frames)
+        for i, p in other.sums.items():
+            self.sums[i] = self.sums.get(i, 0.0) + p
+            self.counts[i] = self.counts.get(i, 0) + other.counts[i]
+
+    @property
+    def observed_s(self):
+        return self.end - self.start - self.gap_s
 
     @property
     def start(self):
@@ -70,8 +83,10 @@ def segment(frames, tolerance_m=0.003, min_duration_s=3.0, min_corners=8, max_rm
     """Group frames into stable placements ordered by time; returns a list of dicts."""
     if not tolerance_m > 0 or min_duration_s < 0 or min_corners < 4 or not max_rms_px > 0 or not max_gap_s > 0:
         raise ValueError('Invalid segmentation settings')
+    ordered = sorted(frames, key=lambda f: f['timestamp'])
+    origin = ordered[0]['timestamp'] if ordered else 0.0
     runs, current = [], None
-    for frame in sorted(frames, key=lambda f: f['timestamp']):
+    for frame in ordered:
         if len(frame['corners']) < min_corners or frame['rms'] > max_rms_px:
             continue
         distance = None
@@ -82,9 +97,18 @@ def segment(frames, tolerance_m=0.003, min_duration_s=3.0, min_corners=8, max_rm
         else:
             current = _Run(frame)
             runs.append(current)
-    placements = []
+    # Occlusion longer than max_gap_s splits a run; rejoin neighbours that show the same pose.
+    # Only consecutive runs merge, so a different pose in between keeps A, B, A as three placements.
+    merged = []
     for run in runs:
-        if run.end - run.start < min_duration_s or len(run.frames) < 2:
+        distance = None if not merged else max_corner_distance(merged[-1].mean(), run.mean())
+        if distance is not None and distance <= tolerance_m:
+            merged[-1].merge(run)
+        else:
+            merged.append(run)
+    placements = []
+    for run in merged:
+        if run.observed_s < min_duration_s or len(run.frames) < 2:
             continue
         corners = []
         for i in sorted(run.sums):
@@ -93,7 +117,8 @@ def segment(frames, tolerance_m=0.003, min_duration_s=3.0, min_corners=8, max_rm
             corners.append({'id': int(i), 'mean_m': samples.mean(axis=0).tolist(),
                             'std_mm': std.tolist(), 'frames': int(len(samples))})
         placements.append({'index': len(placements) + 1, 'start_timestamp': run.start,
-                           'end_timestamp': run.end, 'duration_s': run.end - run.start,
+                           'start_offset_s': run.start - origin,
+                           'end_timestamp': run.end, 'duration_s': run.observed_s,
                            'frame_count': len(run.frames), 'corner_count': len(corners),
                            'corners': corners, 'run': run})
     return placements
