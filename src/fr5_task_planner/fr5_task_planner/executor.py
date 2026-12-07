@@ -39,6 +39,8 @@ class TaskExecutor:
             elif name == 'release':
                 self.gripper.open()
                 self.motion.detach_object(plan['object_id'], plan['place_position_m'])
+            elif not stage['trajectory']:
+                pass  # e.g. home when the arm is already there
             else:
                 result = self.motion.execute_trajectory(stage['trajectory'])
                 if result == 'cancelled':

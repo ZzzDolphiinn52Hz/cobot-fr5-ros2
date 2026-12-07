@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 
 LOG = logging.getLogger('fr5_task_planner')
-STAGES = ('pre_grasp', 'approach', 'grasp', 'lift', 'transfer', 'place', 'release', 'retreat')
+STAGES = ('home', 'pre_grasp', 'approach', 'grasp', 'lift', 'transfer', 'place', 'release', 'retreat')
 
 
 def position(value):
@@ -63,6 +63,8 @@ class GraspPlanner:
     min_tip_clearance_m: float = field(default_factory=min_tip_clearance_m)
     # Tool Z points downward in base_link.
     orientation_xyzw: tuple = (1.0, 0.0, 0.0, 0.0)
+    # SRDF named state pos2: elbow bent, tool pointing down, tip near (-0.10, -0.42, 0.20) in base_link.
+    home_joints: tuple = (1.0631, -1.6889, 1.9839, -1.8239, -1.5018, 0.0)
 
     def clamp(self, label, point):
         """Keep the tool tip at least min_tip_clearance_m above the table top."""
@@ -100,7 +102,14 @@ class TaskPlanner:
         scene = self.motion.scene(object_id, pick)
         stages = []
         for name in STAGES:
-            if name == 'grasp':
+            if name == 'home':
+                try:
+                    trajectory, end_state = self.motion.plan_joints(state, scene, list(self.grasp.home_joints))
+                except ValueError as error:
+                    raise ValueError(f'{name}: {error}') from error
+                stages.append({'name': name, 'trajectory': trajectory})
+                state = deepcopy(end_state)
+            elif name == 'grasp':
                 scene = self.motion.attach(scene, object_id, state)
                 stages.append({'name': name, 'trajectory': []})
             elif name == 'release':

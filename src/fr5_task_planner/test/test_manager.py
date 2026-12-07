@@ -22,6 +22,10 @@ class MockAdapter:
     def detach(self, scene, object_id, state, place):
         return {'attached': False}
 
+    def plan_joints(self, state, scene, joints):
+        next_state = [v + 0.01 for v in state]
+        return [{'time_from_start_sec': 1.0, 'positions_rad': next_state}], next_state
+
     def plan_pose(self, state, scene, target, orientation, cartesian):
         next_state = [v + 0.01 for v in state]
         return [{'time_from_start_sec': 1.0, 'positions_rad': next_state}], next_state
@@ -68,7 +72,7 @@ def test_exclusive_ownership_and_duplicate_request():
             break
         time.sleep(0.01)
     assert manager.get(first['execution_id'])['status'] == 'succeeded'
-    assert adapter.goal_count == 6
+    assert adapter.goal_count == 7  # home plus six motion stages
 
 
 @pytest.mark.parametrize('condition', ['expired', 'changed', 'stale', 'request_conflict'])

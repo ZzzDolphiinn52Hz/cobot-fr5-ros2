@@ -26,6 +26,7 @@ TOOL_ID = 'telekin_simulated_gripper'
 WORKBENCH_ID = 'workbench'
 WORKBENCH_SIZE = (2.4, 2.4, 0.10)  # x, y, thickness (m); base_link bottom is at z=0, above the top face
 OMPL_ATTEMPTS = 10  # free-space stages: independent RRTConnect plans, shortest joint path kept
+HOME_TOLERANCE_RAD = 0.02  # already at the joint goal: nothing to move
 OMPL_BUDGET_S = 10.0  # wall-clock bound for all attempts of one stage
 
 
@@ -318,27 +319,47 @@ class MoveItAdapter:
             else:
                 seed = self.seeded_ik(local, pose)
                 goal = self.ompl_goal(local, pose, seed)
-                lengths, native, deadline = [], None, time.monotonic() + OMPL_BUDGET_S
-                while len(lengths) < OMPL_ATTEMPTS and time.monotonic() < deadline:
-                    # The first attempt keeps the old 5 s budget; later ones share what is left.
-                    goal.request.allowed_planning_time = 5.0 if not lengths else max(
-                        0.5, min(5.0, deadline - time.monotonic()))
-                    candidate = self.plan_ompl(goal)
-                    if candidate is None:
-                        lengths.append(None)
-                        continue
-                    length = joint_path_length(candidate)
-                    lengths.append(length)
-                    if native is None or length < joint_path_length(native):
-                        native = candidate
-                if native is None:
-                    raise ValueError('Pose planning failed')
-                found = [v for v in lengths if v is not None]
-                first = found[0]
+                native, found, tries = self.best_ompl(goal)
                 self.log(f'plan {stage}: Cartesian fraction {response.fraction:.3f}; OMPL goal '
                          f'{"seeded IK joints" if seed is not None else "pose constraint (IK failed)"}; '
-                         f'{len(found)}/{len(lengths)} attempts ok; joint path first plan {first:.3f} rad '
+                         f'{len(found)}/{tries} attempts ok; joint path first plan {found[0]:.3f} rad '
                          f'-> shortest {min(found):.3f} rad')
+        return self.finish(state, native)
+
+    def best_ompl(self, goal):
+        """Run OMPL up to OMPL_ATTEMPTS times within OMPL_BUDGET_S and keep the shortest joint path."""
+        lengths, native, deadline = [], None, time.monotonic() + OMPL_BUDGET_S
+        while len(lengths) < OMPL_ATTEMPTS and time.monotonic() < deadline:
+            # The first attempt keeps the old 5 s budget; later ones share what is left.
+            goal.request.allowed_planning_time = 5.0 if not lengths else max(
+                0.5, min(5.0, deadline - time.monotonic()))
+            candidate = self.plan_ompl(goal)
+            if candidate is None:
+                lengths.append(None)
+                continue
+            length = joint_path_length(candidate)
+            lengths.append(length)
+            if native is None or length < joint_path_length(native):
+                native = candidate
+        if native is None:
+            raise ValueError('Pose planning failed')
+        return native, [v for v in lengths if v is not None], len(lengths)
+
+    def plan_joints(self, state, scene, joints):
+        """Free-space move to a joint goal (the home stage)."""
+        if max(abs(a - b) for a, b in zip(state, joints)) < HOME_TOLERANCE_RAD:
+            self.log('plan home: already at the home pose, no motion')
+            return [], list(state)
+        local = copy.deepcopy(scene)
+        local.robot_state.joint_state = robot_state(state).joint_state
+        self.apply(local)
+        goal = self.ompl_goal(local, None, list(joints))
+        native, found, tries = self.best_ompl(goal)
+        self.log(f'plan home: {len(found)}/{tries} attempts ok; joint path first plan {found[0]:.3f} rad '
+                 f'-> shortest {min(found):.3f} rad')
+        return self.finish(state, native)
+
+    def finish(self, state, native):
         points = native.joint_trajectory.points
         if (list(native.joint_trajectory.joint_names) != JOINTS or not points
                 or any(len(p.positions) != 6 or not all(math.isfinite(v) for v in p.positions)

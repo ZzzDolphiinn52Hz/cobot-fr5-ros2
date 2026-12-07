@@ -204,7 +204,7 @@ def test_workbench_top_face_size_and_cube_acm(ros, monkeypatch):
 
 
 def test_object_size_comes_from_env_and_defaults_to_the_old_cube(ros, monkeypatch):
-    a, mod = ros.instance, ros.adapter
+    a = ros.instance
     def cube_dimensions():
         with a.planning_session():
             scene = a.scene('cube', [0.4, 0.1, 0.2])
@@ -215,3 +215,19 @@ def test_object_size_comes_from_env_and_defaults_to_the_old_cube(ros, monkeypatc
     monkeypatch.setenv('FR5_OBJECT_SIZE_M', '0.015,0.030')
     with pytest.raises(ValueError):
         cube_dimensions()
+
+
+def test_home_stage_plans_a_joint_goal_and_skips_when_already_there(ros):
+    home = [1.0631, -1.6889, 1.9839, -1.8239, -1.5018, 0.0]
+    with ros.instance.planning_session():
+        scene = ros.instance.scene('cube', [0.4, 0.1, 0.2])
+        stored, end = ros.instance.plan_joints([0.0] * 6, scene, home)
+        assert end == [0.1] * 6 and len(stored) == 2
+        goal = next(req for name, req in ros.calls if name == 'goal')
+        joints = goal.request.goal_constraints[0].joint_constraints
+        assert [j.position for j in joints] == home and goal.planning_options.plan_only
+        assert not any(name == '/compute_cartesian_path' for name, _ in ros.calls)
+        count = len([1 for name, _ in ros.calls if name == 'goal'])
+        stored, end = ros.instance.plan_joints(home, scene, home)
+        assert stored == [] and end == home
+        assert len([1 for name, _ in ros.calls if name == 'goal']) == count  # no OMPL call at home

@@ -4,12 +4,13 @@ from pathlib import Path
 import pytest
 
 from fr5_task_planner.executor import SimulatedGripper, TaskExecutor
-from fr5_task_planner.planner import STAGES, TaskPlanner
+from fr5_task_planner.planner import STAGES, GraspPlanner, TaskPlanner
 
 
 class FakeMotion:
     def __init__(self):
         self.calls = []
+        self.home_calls = []
         self.attached = False
 
     def scene(self, object_id, pick):
@@ -20,6 +21,10 @@ class FakeMotion:
 
     def detach(self, scene, object_id, state, place):
         return {**scene, 'attached': False}
+
+    def plan_joints(self, state, scene, joints):
+        self.home_calls.append((state, list(joints)))
+        return [{'time_from_start_sec': 1.0, 'positions_rad': [state + 1]}], state + 1
 
     def plan_pose(self, state, scene, target, orientation, cartesian):
         self.calls.append((state, scene['attached'], cartesian))
@@ -48,10 +53,11 @@ def test_task_plans_all_stages_and_propagates_state():
                                         'pick': data['pick_position_m'],
                                         'place': data['place_position_m']}, initial_state=0)
     assert [s['name'] for s in plan['stages']] == list(STAGES)
-    assert [c[0] for c in motion.calls] == list(range(6))
+    assert [c[0] for c in motion.calls] == list(range(1, 7))  # home runs first and advances the state
+    assert motion.home_calls == [(0, list(GraspPlanner().home_joints))]
     assert [c[1] for c in motion.calls] == [False, False, True, True, True, False]
     assert [c[2] for c in motion.calls] == [False, True, True, False, True, True]
-    assert plan['end_state'] == 6
+    assert plan['end_state'] == 7 and STAGES[0] == 'home'
     gripper = SimulatedGripper()
     status, completed = TaskExecutor(motion, gripper).execute(plan, lambda *_: None)
     assert status == 'succeeded' and completed == list(STAGES)
