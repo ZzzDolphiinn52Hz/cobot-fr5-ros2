@@ -201,3 +201,17 @@ def test_workbench_top_face_size_and_cube_acm(ros, monkeypatch):
         i, j = (matrix.entry_names.index(n) for n in ('telekin_task_cube', mod.WORKBENCH_ID))
         assert matrix.entry_values[i].enabled[j] and matrix.entry_values[j].enabled[i]
         assert not matrix.entry_values[i].enabled[i]
+
+
+def test_object_size_comes_from_env_and_defaults_to_the_old_cube(ros, monkeypatch):
+    a, mod = ros.instance, ros.adapter
+    def cube_dimensions():
+        with a.planning_session():
+            scene = a.scene('cube', [0.4, 0.1, 0.2])
+        return next(o for o in scene.world.collision_objects if o.id == 'telekin_task_cube').primitives[0].dimensions
+    assert cube_dimensions() == [0.04] * 3
+    monkeypatch.setenv('FR5_OBJECT_SIZE_M', '0.015,0.030,0.010')
+    assert cube_dimensions() == [0.015, 0.030, 0.010]
+    monkeypatch.setenv('FR5_OBJECT_SIZE_M', '0.015,0.030')
+    with pytest.raises(ValueError):
+        cube_dimensions()

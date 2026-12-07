@@ -17,7 +17,7 @@ from moveit_msgs.srv import (ApplyPlanningScene, GetCartesianPath, GetPlanningSc
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 
-from .planner import table_top_z_m
+from .planner import object_size_m, table_top_z_m
 
 JOINTS = [f'j{i}' for i in range(1, 7)]
 TIP = 'wrist3_link'
@@ -173,7 +173,7 @@ class MoveItAdapter:
         scene.is_diff = False
         scene.world.collision_objects = [
             obj for obj in scene.world.collision_objects if obj.id not in (self.object_id, WORKBENCH_ID)]
-        scene.world.collision_objects.append(box(self.object_id, 'base_link', pick, [0.04]*3))
+        scene.world.collision_objects.append(box(self.object_id, 'base_link', pick, object_size_m()))
         # Static table: top face at table_top_z_m, so the box centre is half its thickness lower.
         scene.world.collision_objects.append(box(
             WORKBENCH_ID, 'base_link', [0.0, 0.0, table_top_z_m() - WORKBENCH_SIZE[2] / 2], list(WORKBENCH_SIZE)))
@@ -190,7 +190,7 @@ class MoveItAdapter:
             obj for obj in result.world.collision_objects if obj.id != self.object_id]
         attached = AttachedCollisionObject(link_name=TIP, touch_links=[TIP])
         # Grasp target is the cube centre, at the simulated TCP on tool +Z.
-        attached.object = box(self.object_id, TIP, [0.0, 0.0, TCP_OFFSET], [0.04]*3)
+        attached.object = box(self.object_id, TIP, [0.0, 0.0, TCP_OFFSET], object_size_m())
         result.robot_state.attached_collision_objects.append(attached)
         # The grasped cube is centred on the tip, which may sit just above the table top.
         allow_collision(result, self.object_id, WORKBENCH_ID)
@@ -200,7 +200,7 @@ class MoveItAdapter:
         result = copy.deepcopy(scene)
         result.robot_state.attached_collision_objects = [
             obj for obj in result.robot_state.attached_collision_objects if obj.object.id != self.object_id]
-        result.world.collision_objects.append(box(self.object_id, 'base_link', place, [0.04]*3))
+        result.world.collision_objects.append(box(self.object_id, 'base_link', place, object_size_m()))
         return result
 
     def log(self, text):

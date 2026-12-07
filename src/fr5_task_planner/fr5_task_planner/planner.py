@@ -42,6 +42,20 @@ def min_tip_clearance_m():
     return value
 
 
+def object_size_m():
+    """Planning box of the grasped object, FR5_OBJECT_SIZE_M="x,y,z" in metres (default 0.04 cube)."""
+    raw = os.environ.get('FR5_OBJECT_SIZE_M')
+    if raw is None or not raw.strip():
+        return [0.04, 0.04, 0.04]
+    try:
+        size = [float(v) for v in raw.replace(',', ' ').split()]
+    except ValueError:
+        size = []
+    if len(size) != 3 or not all(math.isfinite(v) and 0.002 <= v <= 0.2 for v in size):
+        raise ValueError(f'FR5_OBJECT_SIZE_M must be three sizes in metres between 0.002 and 0.2, got {raw!r}')
+    return size
+
+
 @dataclass(frozen=True)
 class GraspPlanner:
     clearance_m: float = 0.1
