@@ -85,3 +85,7 @@ M2 planning/execution/cancel đạt. M3 nhận RealSense D435 theo tên thiết 
 **IMPLEMENTED, LIVE VERIFIED trên GenericSystem.** ID mô phỏng được resolve server-side, scene/registry cập nhật khi attach, FK movement và placement. Demo đủ tám stage succeeded, final pose khớp scene. Targeted tests đạt 28/28. Nguồn thật/mô phỏng tách riêng và calibration mô phỏng luôn false.
 
 [Contract v0.5, lệnh chạy và bằng chứng](ros2_motion/M4_2A_SIMULATED_VISION.md)
+
+### M3 calibration (B5) và M4.2b live-camera pick/place
+
+M3 calibration (B5) and M4.2b live-camera pick/place: LIVE VERIFIED on GenericSystem 2026-12-07 (calibration_id 590e56d2bda06f59, 9-stage plan including Home, camera source live, workbench in MoveIt). Not verified: real robot, real gripper, z accuracy for grasping (7.6 mm z offset observed), M4.3, M5.
