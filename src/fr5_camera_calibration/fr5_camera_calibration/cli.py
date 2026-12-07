@@ -63,6 +63,21 @@ def main():
     pr.add_argument('--tcp', required=True, help='YAML: placement_N: {corner_ids: [...], tcp_xyz_mm: [[x, y, z], ...]}')
     pr.add_argument('--output', required=True, help='New points YAML for solve or validate (exclusive create)')
     pr.add_argument('--max-geometry-error-m', type=float, default=0.005)
+    chk = commands.add_parser('check', help='Live: print base position of ChArUco corners next to typed TCP values; no robot contact')
+    chk.add_argument('--calibration', required=True, help='validated.yaml')
+    chk.add_argument('--camera-serial', required=True, help='Must equal the serial inside the calibration')
+    chk.add_argument('--corner-id', type=int, nargs='+', required=True)
+    chk.add_argument('--tcp-mm', type=float, nargs=3, metavar=('X', 'Y', 'Z'), help='TCP value for a single corner; otherwise typed at the prompt')
+    chk.add_argument('--frames', type=int, default=15)
+    chk.add_argument('--timeout-s', type=float, default=30.0)
+    chk.add_argument('--image-topic', default='/camera/camera/color/image_raw')
+    chk.add_argument('--camera-info-topic', default='/camera/camera/color/camera_info')
+    chk.add_argument('--squares-x', type=int, default=7)
+    chk.add_argument('--squares-y', type=int, default=5)
+    chk.add_argument('--square-m', type=float, required=True)
+    chk.add_argument('--marker-m', type=float, required=True)
+    chk.add_argument('--dictionary', default='DICT_4X4_50')
+    chk.add_argument('--max-rms-px', type=float, default=1.5)
     args = parser.parse_args()
     try:
         if args.command == 'record':
@@ -93,6 +108,39 @@ def main():
             for p in placements:
                 print(f"{p['index']:>3} {p['start_offset_s']:>14.1f} {p['duration_s']:>10.1f} {p['frame_count']:>7} {p['corner_count']:>8}")
             print(f'{len(frames)} frames -> {len(placements)} placements; no robot reference included, calibration not valid')
+        elif args.command == 'check':
+            from .check import CornerAverager, compare, parse_tcp_mm, to_base
+            from .check_node import run as run_check
+            from .core import load_validated
+            import numpy as np
+            doc = load_validated(args.calibration, args.camera_serial)
+            if args.tcp_mm is not None and len(args.corner_id) != 1:
+                raise ValueError('--tcp-mm needs exactly one --corner-id')
+            board = {'squares_x': args.squares_x, 'squares_y': args.squares_y, 'square_m': args.square_m,
+                     'marker_m': args.marker_m, 'dictionary_name': args.dictionary}
+            averager = CornerAverager(board, args.corner_id, args.frames, args.max_rms_px)
+            print(f"calibration_id {doc['calibration_id']}  {doc['parent_frame']} <- {doc['optical_frame']}  serial {doc['camera_serial']}")
+            print('Keep the board still while measuring. No robot commands are sent.')
+            if not run_check(averager, args.image_topic, args.camera_info_topic, args.timeout_s):
+                raise ValueError(f'Not enough clean frames within {args.timeout_s:.0f} s: '
+                                 f'{ {i: len(v) for i, v in averager.samples.items()} } of {args.frames}')
+            rows = []
+            for corner_id, result in averager.results().items():
+                base = to_base(doc, result['camera_m'])
+                tcp = args.tcp_mm if args.tcp_mm is not None else parse_tcp_mm(
+                    input(f'TCP x y z in mm for corner {corner_id} (base_position_m = '
+                          f'{base[0] * 1000:.1f} {base[1] * 1000:.1f} {base[2] * 1000:.1f} mm): '))
+                delta, error = compare(base, tcp)
+                rows.append((corner_id, base, tcp, delta, error, max(result['std_mm'])))
+            print(f"{'corner':>6} {'base_position_m x y z (mm)':>34} {'tcp x y z (mm)':>30} {'delta x y z (mm)':>24} {'error_mm':>9} {'std_mm':>7}")
+            for corner_id, base, tcp, delta, error, std in rows:
+                print(f"{corner_id:>6} {base[0] * 1000:>10.1f} {base[1] * 1000:>10.1f} {base[2] * 1000:>10.1f} "
+                      f"{tcp[0]:>10.1f} {tcp[1]:>9.1f} {tcp[2]:>9.1f} {delta[0]:>8.1f} {delta[1]:>7.1f} {delta[2]:>7.1f} {error:>9.2f} {std:>7.2f}")
+            if len(rows) > 1:
+                print(f'RMS error {float(np.sqrt(np.mean([r[4] ** 2 for r in rows]))):.2f} mm over {len(rows)} corners')
+            if any(r[5] > 1.0 for r in rows):
+                print('WARNING: std above 1 mm; the board moved during measurement, repeat before trusting these numbers')
+            print('Reference only: compare with the tolerance chosen by the project owner; no pass/fail is decided here')
         elif args.command == 'pair':
             from .pair import pair
             doc = pair(load(args.placements), load(args.tcp), args.max_geometry_error_m)

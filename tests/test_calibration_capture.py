@@ -317,3 +317,68 @@ def test_pair_converts_mm_and_rejects_bad_input(tmp_path, monkeypatch):
     assert len(yaml.safe_load(result.read_text())['pairs']) == 4
     with pytest.raises(SystemExit):
         cli.main()
+
+
+# ---- check: live comparison of base position with typed TCP values ----
+from pathlib import Path
+
+from fr5_camera_calibration.check import CornerAverager, compare, parse_tcp_mm, to_base
+from fr5_camera_calibration.core import document_transform, load_validated, matrix_to_quaternion
+
+VALIDATED = Path(__file__).resolve().parents[1] / 'calibration_results' / '2026-12-07' / 'validated.yaml'
+
+
+def synthetic_doc():
+    rotation, _ = cv2.Rodrigues(np.array([0.1, 3.0, -0.2]))
+    return {'rotation_xyzw': matrix_to_quaternion(rotation), 'translation_m': [-0.3, 0.07, 0.7]}
+
+
+def test_check_error_matches_known_pose_and_parse_tcp():
+    doc, (rotation, t) = synthetic_doc(), pose()
+    averager = CornerAverager(BOARD, [0, 5], frames=3)
+    assert averager.handle_image(b'', 'bgr8', H, W, W * 3) == 'no_camera_info'
+    averager.set_camera_info(K.reshape(-1).tolist(), D.tolist(), W, H)
+    image = render(rotation, t)
+    statuses = [averager.handle_image(image.tobytes(), 'bgr8', H, W, W * 3) for _ in range(3)]
+    assert statuses == ['accepted'] * 3 and averager.done
+    result = averager.results()
+    ids = np.array([0, 5])
+    expected = np.array([to_base(doc, p) for p in truth(rotation, t, ids)])
+    for row, corner in zip(expected, [0, 5]):
+        base = to_base(doc, result[corner]['camera_m'])
+        assert np.linalg.norm(base - row) < 0.003 and max(result[corner]['std_mm']) < 0.5
+        delta, error = compare(base, row * 1000.0 + np.array([3.0, 4.0, 0.0]))  # typed TCP 5 mm away
+        assert error == pytest.approx(5.0, abs=3.0) and len(delta) == 3
+    assert compare([0.1, 0.2, 0.3], [100.0, 200.0, 303.0])[1] == pytest.approx(3.0)
+    assert parse_tcp_mm('-433.3, -354.7 -7.9') == [-433.3, -354.7, -7.9]
+    for bad in ['1 2', '1 2 3 4', '1 2 nan', 'a b c']:
+        with pytest.raises(ValueError):
+            parse_tcp_mm(bad)
+    with pytest.raises(ValueError):
+        CornerAverager(BOARD, [24])  # a 7x5 board has corner IDs 0..23
+    with pytest.raises(ValueError):
+        CornerAverager(BOARD, [0, 0])
+
+
+def test_check_rejects_frames_without_the_wanted_corner():
+    averager = CornerAverager(BOARD, [0], frames=2)
+    averager.set_camera_info(K.reshape(-1).tolist(), D.tolist(), W, H)
+    blank = np.full((H, W, 3), 128, np.uint8)
+    assert averager.handle_image(blank.tobytes(), 'bgr8', H, W, W * 3) == 'rejected' and not averager.done
+
+
+@pytest.mark.skipif(not VALIDATED.exists(), reason='validated.yaml not in this checkout')
+def test_committed_validated_calibration_loads_unchanged_and_tf_composes():
+    doc = load_validated(str(VALIDATED), '348522075049')
+    assert doc['calibration_id'] == '590e56d2bda06f59' and doc['parent_frame'] == 'base_link'
+    with pytest.raises(ValueError):
+        load_validated(str(VALIDATED), '000000000000')
+    # publish_calibration publishes base_link -> camera_link = T_base_optical @ inv(T_link_optical);
+    # vision_relay later sees base -> optical = that transform @ T_link_optical and requires allclose to the file.
+    from fr5_camera_calibration.core import quaternion_to_matrix
+    t_link_optical = np.eye(4)
+    t_link_optical[:3, :3] = quaternion_to_matrix([-0.5, 0.5, -0.5, 0.5])  # RealSense link -> colour optical
+    t_link_optical[:3, 3] = [0.0, -0.0147, 0.0]
+    t_base_link = document_transform(doc) @ np.linalg.inv(t_link_optical)
+    assert np.allclose(t_base_link @ t_link_optical, document_transform(doc), atol=1e-5, rtol=0)
+    assert np.allclose(t_base_link[:3, :3] @ t_base_link[:3, :3].T, np.eye(3), atol=1e-9)
