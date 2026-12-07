@@ -44,7 +44,9 @@ Chọn đúng một lệnh launch. Hai nhánh tương ứng với chế độ `r
 Nếu đã chạy script ở chế độ `run`, chuyển thẳng sang bước 3 hoặc 4.
 Giữ terminal 1 mở. Nhấn Ctrl+C trong terminal đó khi muốn dừng pipeline.
 
-## 3. Xem ảnh depth trong RViz
+Đặt một vật đỏ, xanh lá hoặc xanh dương trước camera, với nền ít màu và ánh sáng ổn định.
+
+## 3. Xem ảnh depth và nhận diện trong RViz
 
 Trong terminal 2 **trên desktop Jetson**, nạp lại môi trường:
 
@@ -65,6 +67,17 @@ rviz2 -d "$rviz_config"
 - `ros2 pkg prefix` in đường dẫn cài đặt package.
 - Dòng gán `rviz_config` ghép đường dẫn đó với file cấu hình.
 - `rviz2 -d` mở RViz và nạp file cấu hình.
+
+Trong bảng **Displays**, bật các mục cần xem:
+
+| Mục | Hiển thị |
+| --- | --- |
+| RGB | Ảnh camera màu |
+| Aligned Depth | Ảnh depth đã căn theo RGB |
+| Annotated RGB | Bounding box và nhãn màu vật |
+| Surface samples | Điểm bề mặt vật đã định vị 3D |
+
+Nếu RViz khựng, thử chỉ bật Aligned Depth, sau đó bật thêm Annotated RGB.
 
 Camera phát các topic sau:
 
@@ -119,11 +132,92 @@ PY
 
 ## 5. Đọc kết quả localization khi cần
 
-Pipeline ở bước 2 đã chạy detection và localization. Trong một terminal đã nạp
-môi trường như bước 1, gọi dịch vụ để đọc kết quả 3D mới nhất:
+Pipeline ở bước 2 đã chạy detection và localization. Mở terminal 3 và chạy:
+
+```bash
+cd ~/fr5_vision_ws
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+```
+
+Gọi dịch vụ để đọc kết quả 3D mới nhất:
 
 ```bash
 ros2 service call /vision/get_latest std_srvs/srv/Trigger '{}'
 ```
 
 `success=True` báo có bản tin còn mới. Xem `objects` trong JSON để biết những vật đã phát hiện, và xem `depth_valid` của từng vật trước khi đọc `position_m`.
+
+Xem `class_name` để biết màu phát hiện. Khi `depth_valid=true`, `position_m=[X,Y,Z]` là tọa độ bề mặt theo mét trong `camera_color_optical_frame`. Trục X sang phải ảnh, Y xuống dưới, Z hướng ra trước camera. `success=False` và `no_fresh_data` báo chưa có dữ liệu đồng bộ còn mới.
+
+## 6. Dùng script kiểm tra nhanh
+
+Khi pipeline ở bước 2 đang chạy, dùng script B3/B4 trong terminal khác:
+
+```bash
+bash ~/fr5_vision_ws/docs/test_B3_B4.sh
+```
+
+Đặt riêng một vật màu trong ảnh rồi nhấn Enter để xem nhãn và XYZ. Nếu có Z đo bằng thước theo mm, nhập số đó để xem sai số.
+
+Để lấy snapshot depth 10 giây và đọc depth ở tâm ảnh:
+
+```bash
+bash ~/fr5_vision_ws/docs/test_depth_cam.sh probe
+```
+
+## 7. Dừng phiên
+
+Nhấn Ctrl+C trong terminal 1 để dừng pipeline do terminal đó tạo. Đóng RViz bằng Ctrl+C trong terminal 2. Nếu pipeline dùng camera đã chạy từ trước với `enable_camera:=false`, dừng camera ở terminal đã khởi động nó.
+
+## 8. Chạy RGB Full HD 1920 × 1080
+
+Dừng pipeline và camera đang chạy bằng Ctrl+C trước khi chọn chế độ này.
+Trong terminal 1, khởi động RGB 1920 × 1080 và depth gốc 1280 × 720, cùng 30 FPS:
+
+```bash
+source /opt/ros/humble/setup.bash
+
+ros2 launch realsense2_camera rs_launch.py \
+  rgb_camera.color_profile:=1920x1080x30 \
+  depth_module.depth_profile:=1280x720x30 \
+  align_depth.enable:=true \
+  enable_sync:=true
+```
+
+Giữ terminal 1 mở. Trong terminal 2, chạy detection và localization với camera vừa bật:
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/fr5_vision_ws/install/setup.bash
+
+ros2 launch fr5_vision_bringup vision_pipeline.launch.py enable_camera:=false
+```
+
+Trong terminal 3 trên desktop Jetson, mở RViz với cấu hình có sẵn:
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/fr5_vision_ws/install/setup.bash
+
+rviz2 -d "$(ros2 pkg prefix fr5_vision_bringup)/share/fr5_vision_bringup/rviz/camera_only.rviz"
+```
+
+Trong bảng **Displays** bên trái:
+
+1. Đặt **Global Options → Fixed Frame** thành `camera_color_optical_frame`.
+2. Bật **RGB** để xem ảnh màu.
+3. Bật **Aligned Depth** để xem ảnh depth.
+4. Bật **Annotated RGB** để xem bounding box và nhãn màu.
+5. Bật **Surface samples** để xem điểm vị trí 3D của vật.
+
+Nếu ảnh trống, mở từng mục ảnh rồi kiểm tra **Topic** và **Reliability Policy**:
+
+| Mục | Topic | Reliability Policy |
+| --- | --- | --- |
+| RGB | `/camera/camera/color/image_raw` | Best Effort |
+| Aligned Depth | `/camera/camera/aligned_depth_to_color/image_raw` | Best Effort |
+| Annotated RGB | `/vision/debug/annotated_image` | Best Effort |
+
+Full HD tăng tải xử lý và hiển thị trên Jetson. Nếu RViz chậm, trước tiên chỉ bật **Annotated RGB**, rồi bật thêm **Aligned Depth** khi cần.
+Các lệnh Full HD chưa được kiểm thử live trong lần cập nhật tài liệu này.
