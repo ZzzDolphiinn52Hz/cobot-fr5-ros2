@@ -6,6 +6,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Opaq
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def pipeline(context):
@@ -36,7 +37,7 @@ def pipeline(context):
     if arg('calibration_file'):
         actions.append(Node(package='fr5_camera_calibration', executable='publish_calibration', output='screen',
                             parameters=[common, {'calibration_file': arg('calibration_file'),
-                                                 'expected_camera_serial': arg('expected_camera_serial'),
+                                                 'expected_camera_serial': ParameterValue(arg('expected_camera_serial'), value_type=str),
                                                  'camera_link_frame': arg('camera_link_frame')}]))
     if yes('enable_rviz'):
         mode = 'robot_calibrated.rviz' if arg('calibration_file') else 'camera_only.rviz'
