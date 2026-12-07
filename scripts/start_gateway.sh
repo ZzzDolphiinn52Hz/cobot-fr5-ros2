@@ -64,7 +64,8 @@ if [[ "${FR5_VISION_ENABLED:-0}" == 1 ]]; then
         vision_args+=(-p "calibration_file:=$FR5_CALIBRATION_FILE")
     fi
     if [[ -n "${FR5_CAMERA_SERIAL:-}" ]]; then
-        vision_args+=(-p "camera_serial:=$FR5_CAMERA_SERIAL")
+        # Inner single quotes keep an all-digit D435 serial a string; unquoted it becomes an INTEGER parameter.
+        vision_args+=(-p "camera_serial:='$FR5_CAMERA_SERIAL'")
     fi
     env -u FR5_GATEWAY_TOKEN python3 -m fr5_gateway.vision_relay "${vision_args[@]}" &
     vision=$!
