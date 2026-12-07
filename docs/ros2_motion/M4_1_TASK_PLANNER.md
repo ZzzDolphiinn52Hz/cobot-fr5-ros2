@@ -16,7 +16,7 @@ flowchart LR
     Executor --> Scene["ApplyPlanningScene + simulated gripper"]
 ```
 
-Task có tám stage `pre_grasp → approach → grasp → lift → transfer → place → release → retreat`. Mọi motion stage phải lập được trước khi trả task plan. Các stage truyền joint end state cho stage kế tiếp. Approach, lift, place và retreat dùng GetCartesianPath với collision checking, bước 5 mm và yêu cầu fraction ≥ 0,999. Pre-grasp và transfer dùng OMPL pose goals, top-down quaternion xyzw `[1,0,0,0]`. Trajectory thiếu timing hoặc lệch start state bị từ chối.
+Task có tám stage `pre_grasp → approach → grasp → lift → transfer → place → release → retreat`. Mọi motion stage phải lập được trước khi trả task plan. Các stage truyền joint end state cho stage kế tiếp. Approach, lift, place và retreat dùng GetCartesianPath với collision checking, bước 5 mm và yêu cầu fraction ≥ 0,999. Pre-grasp và transfer thử đường thẳng GetCartesianPath trước (cùng thông số, nhận khi fraction ≥ 0,999). Nếu không được, chúng dùng OMPL với goal là nghiệm IK lấy seed từ joint state hiện tại, để giữ cùng cấu hình khuỷu và cổ tay. Nếu IK thất bại, goal là pose constraint. OMPL chạy tối đa 10 lần trong khoảng 10 s và giữ đường có tổng độ dài joint-space nhỏ nhất. Log ghi độ dài joint-space của mỗi stage. Top-down quaternion xyzw `[1,0,0,0]`. Trajectory thiếu timing hoặc lệch start state bị từ chối.
 
 Adapter đặt TCP giả định cách `wrist3_link` 0,26 m theo tool +Z (đầu pointer/gripper thật; trước đây 0,16 m). Collision geometry gripper là box 0,06 × 0,06 × 0,06 m, tâm ở tool Z=0,10 m. Vật ảo là cube cạnh 0,04 m, tọa độ pick/place chỉ **tâm cube**. Clearance 0,10 m. Đây là geometry cố định của PoC, cần kiểm tra reachability và collision ở live test.
 

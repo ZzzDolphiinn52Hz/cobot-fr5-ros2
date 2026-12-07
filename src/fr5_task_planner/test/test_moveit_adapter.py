@@ -55,6 +55,8 @@ def ros(monkeypatch):
         def __init__(self):
             self.components = NS(components=0)
             self.header = NS(frame_id='')
+            self.ik_request = NS(pose_stamped=NS(header=NS(frame_id=''), pose=None),
+                                 timeout=NS(sec=0))
 
     service = type('Service', (), {'Request': Request})
     components = type('Components', (), dict(zip(
@@ -66,11 +68,12 @@ def ros(monkeypatch):
     module(monkeypatch, 'geometry_msgs.msg', Pose=Pose)
     module(monkeypatch, 'moveit_msgs.action', ExecuteTrajectory=NS(Goal=Goal), MoveGroup=NS(Goal=Goal))
     module(monkeypatch, 'moveit_msgs.msg', AttachedCollisionObject=Message,
-           BoundingVolume=Message, CollisionObject=Collision, Constraints=Message,
+           BoundingVolume=Message, CollisionObject=Collision, Constraints=Message, JointConstraint=Message,
            OrientationConstraint=Position, PlanningScene=Scene,
            PlanningSceneComponents=components, PositionConstraint=Position, RobotState=State)
     module(monkeypatch, 'moveit_msgs.srv', ApplyPlanningScene=service,
-           GetCartesianPath=service, GetPlanningScene=service, GetStateValidity=service)
+           GetCartesianPath=service, GetPlanningScene=service, GetPositionIK=service,
+           GetStateValidity=service)
     module(monkeypatch, 'sensor_msgs.msg', JointState=Message)
     module(monkeypatch, 'shape_msgs.msg', SolidPrimitive=type('Primitive', (Message,), {'BOX': 1, 'SPHERE': 2}))
     name = 'fr5_task_planner.moveit_adapter'
@@ -84,10 +87,14 @@ def ros(monkeypatch):
                  robot_state=State())
     calls = []
     response = NS(solution=native, fraction=1.0, error_code=NS(val=1))
-    handle = NS(accepted=True, get_result_async=lambda: NS(
-        result=NS(error_code=NS(val=1), planned_trajectory=native)))
+    planned = []  # optional queue of OMPL results; default: always `native`
+    def result():
+        return NS(result=NS(error_code=NS(val=1), planned_trajectory=planned.pop(0) if planned else native))
+    handle = NS(accepted=True, get_result_async=result)
     move = NS(wait_for_server=lambda **_: True,
-              send_goal_async=lambda goal: (calls.append(('goal', goal)) or handle))
+              send_goal_async=lambda goal: (calls.append(('goal', copy.deepcopy(goal))) or handle))
+    ik = NS(error_code=NS(val=1), solution=NS(joint_state=NS(
+        name=list(adapter.JOINTS), position=[0.05] * 6)))
     def create_client(_type, path):
         def call(req):
             calls.append((path, copy.deepcopy(req)))
@@ -97,11 +104,14 @@ def ros(monkeypatch):
                 return NS(contacts=[])
             if path == '/apply_planning_scene':
                 return NS(success=True)
+            if path == '/compute_ik':
+                return ik
             return response
         return NS(wait_for_service=lambda **_: True, call_async=call)
     owner = NS(create_client=create_client, move=move)
     instance = adapter.MoveItAdapter(owner, lambda result, timeout: result)
-    yield NS(adapter=adapter, instance=instance, calls=calls, response=response)
+    yield NS(adapter=adapter, instance=instance, calls=calls, response=response, planned=planned,
+             ik=ik, native=native)
     sys.modules.pop(name, None)
 
 
@@ -114,12 +124,12 @@ def test_native_adapter_plans_and_restores_scene_without_execution(ros):
         assert len(attached.robot_state.attached_collision_objects) == 2
         detached = a.detach(attached, 'cube', [0] * 6, [0.3, 0, 0.2])
         assert len(detached.world.collision_objects) == 1
+        # Free-space stage: a complete straight line is used, OMPL is not called.
         trajectory, end = a.plan_pose([0] * 6, scene, [0.4, 0.1, 0.2], [1.,0.,0.,0.], False)
         assert end == [0.1] * 6
         assert trajectory.native.joint_trajectory.points[-1].positions == end
+        assert not any(name == 'goal' for name, _ in ros.calls)
         a.plan_pose([0] * 6, scene, [0.4, 0.1, 0.2], [1.,0.,0.,0.], True)
-    goal = next(req for name, req in ros.calls if name == 'goal')
-    assert goal.planning_options.plan_only
     request = next(req for name, req in ros.calls if name == '/compute_cartesian_path')
     assert request.avoid_collisions and request.max_step == .005
     assert request.waypoints[0].position.z == pytest.approx(.2 + ros.adapter.TCP_OFFSET)  # target z plus TCP offset
@@ -134,3 +144,37 @@ def test_partial_cartesian_path_fails_and_scene_is_restored(ros):
             scene = ros.instance.scene('cube', [0,0,0])
             ros.instance.plan_pose([0]*6, scene, [0,0,0], [1,0,0,0], True)
     assert ros.instance.saved_scene is None
+
+
+def trajectory(ros, *waypoints):
+    points = [NS(positions=list(p), time_from_start=NS(sec=i, nanosec=0)) for i, p in enumerate(waypoints)]
+    return NS(joint_trajectory=NS(joint_names=ros.adapter.JOINTS, points=points))
+
+
+def test_free_stage_falls_back_to_seeded_ompl_and_keeps_shortest_path(ros):
+    ros.response.fraction = 0.4  # straight line blocked
+    detour = trajectory(ros, [0.] * 6, [1.5] * 6, [0.05] * 6)
+    direct = trajectory(ros, [0.] * 6, [0.05] * 6)
+    ros.planned.extend([detour, direct] + [detour] * 8)
+    with ros.instance.planning_session():
+        scene = ros.instance.scene('cube', [0.4, 0.1, 0.2])
+        stored, end = ros.instance.plan_pose([0] * 6, scene, [0.4, 0.1, 0.2], [1., 0., 0., 0.], False)
+    goals = [req for name, req in ros.calls if name == 'goal']
+    assert len(goals) == ros.adapter.OMPL_ATTEMPTS and all(g.planning_options.plan_only for g in goals)
+    assert goals[0].request.allowed_planning_time == 5.0
+    joints = goals[0].request.goal_constraints[0].joint_constraints  # IK seeded from the start state
+    assert [j.joint_name for j in joints] == ros.adapter.JOINTS and [j.position for j in joints] == [0.05] * 6
+    ik = next(req for name, req in ros.calls if name == '/compute_ik').ik_request
+    assert ik.robot_state.joint_state.position == [0] * 6
+    assert stored.native.joint_trajectory.points == direct.joint_trajectory.points and end == [0.05] * 6
+    assert ros.adapter.joint_path_length(direct) < ros.adapter.joint_path_length(detour)
+
+
+def test_free_stage_uses_pose_goal_when_ik_fails(ros):
+    ros.response.fraction = 0.0
+    ros.ik.error_code.val = -31
+    with ros.instance.planning_session():
+        scene = ros.instance.scene('cube', [0.4, 0.1, 0.2])
+        ros.instance.plan_pose([0] * 6, scene, [0.4, 0.1, 0.2], [1., 0., 0., 0.], False)
+    goal = next(req for name, req in ros.calls if name == 'goal')
+    assert goal.request.goal_constraints[0].position_constraints
