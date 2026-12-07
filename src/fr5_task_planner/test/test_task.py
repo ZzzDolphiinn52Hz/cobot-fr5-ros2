@@ -80,3 +80,25 @@ def test_cancel_before_dispatch_sends_no_trajectory():
     runner = TaskExecutor(motion, SimulatedGripper())
     runner.cancel()
     assert runner.execute(plan, lambda *_: None) == ('cancelled', [])
+
+
+def test_pick_and_place_tip_z_is_clamped_above_the_table(monkeypatch, caplog):
+    from fr5_task_planner.planner import GraspPlanner
+    monkeypatch.delenv('FR5_TABLE_TOP_Z_M', raising=False)
+    monkeypatch.delenv('FR5_MIN_TIP_CLEARANCE_M', raising=False)
+    with caplog.at_level('WARNING', logger='fr5_task_planner'):
+        poses = GraspPlanner().poses((-0.444, -0.516, -0.012), (-0.25, -0.25, 0.05))
+    assert poses['approach'] == (-0.444, -0.516, pytest.approx(-0.005))  # -0.010 table top + 0.005
+    assert poses['pre_grasp'][2] == pytest.approx(0.095) and poses['lift'][2] == pytest.approx(0.095)
+    assert poses['place'] == (-0.25, -0.25, 0.05) and 'pick tip z' in caplog.text and 'place tip z' not in caplog.text
+    monkeypatch.setenv('FR5_TABLE_TOP_Z_M', '0.10')
+    monkeypatch.setenv('FR5_MIN_TIP_CLEARANCE_M', '0.02')
+    custom = GraspPlanner().poses((0, 0, 0.0), (0, 0, 0.2))
+    assert custom['approach'][2] == pytest.approx(0.12) and custom['place'][2] == 0.2
+    monkeypatch.setenv('FR5_TABLE_TOP_Z_M', 'abc')
+    with pytest.raises(ValueError):
+        GraspPlanner()
+    monkeypatch.setenv('FR5_TABLE_TOP_Z_M', '-0.01')
+    monkeypatch.setenv('FR5_MIN_TIP_CLEARANCE_M', '-1')
+    with pytest.raises(ValueError):
+        GraspPlanner()

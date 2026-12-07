@@ -1,8 +1,11 @@
 """Pure task orchestration, with an explicit motion and planning-scene adapter."""
+import logging
 import math
+import os
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+LOG = logging.getLogger('fr5_task_planner')
 STAGES = ('pre_grasp', 'approach', 'grasp', 'lift', 'transfer', 'place', 'release', 'retreat')
 
 
@@ -13,15 +16,52 @@ def position(value):
     return tuple(float(v) for v in value)
 
 
+def env_float(name, default):
+    """Finite float from the environment; a bad value fails loudly instead of silently using the default."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value):
+        raise ValueError(f'{name} must be a finite number of metres, got {raw!r}')
+    return value
+
+
+def table_top_z_m():
+    """Top face of the planning-scene workbench in base_link (FR5_TABLE_TOP_Z_M, default -0.010 m)."""
+    return env_float('FR5_TABLE_TOP_Z_M', -0.010)
+
+
+def min_tip_clearance_m():
+    value = env_float('FR5_MIN_TIP_CLEARANCE_M', 0.005)
+    if value < 0:
+        raise ValueError('FR5_MIN_TIP_CLEARANCE_M must not be negative')
+    return value
+
+
 @dataclass(frozen=True)
 class GraspPlanner:
     clearance_m: float = 0.1
+    table_top_z_m: float = field(default_factory=table_top_z_m)
+    min_tip_clearance_m: float = field(default_factory=min_tip_clearance_m)
     # Tool Z points downward in base_link.
     orientation_xyzw: tuple = (1.0, 0.0, 0.0, 0.0)
 
+    def clamp(self, label, point):
+        """Keep the tool tip at least min_tip_clearance_m above the table top."""
+        floor = self.table_top_z_m + self.min_tip_clearance_m
+        if point[2] >= floor:
+            return point
+        LOG.warning('%s tip z %.4f m is below table floor %.4f m (table top %.4f + clearance %.4f); clamped',
+                    label, point[2], floor, self.table_top_z_m, self.min_tip_clearance_m)
+        return (point[0], point[1], floor)
+
     def poses(self, pick, place):
-        px, py, pz = position(pick)
-        dx, dy, dz = position(place)
+        px, py, pz = self.clamp('pick', position(pick))
+        dx, dy, dz = self.clamp('place', position(place))
         return {
             'pre_grasp': (px, py, pz + self.clearance_m),
             'approach': (px, py, pz),

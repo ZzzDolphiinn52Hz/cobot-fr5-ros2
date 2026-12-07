@@ -43,7 +43,11 @@ def ros(monkeypatch):
     class Scene(Message):
         def __init__(self):
             super().__init__(is_diff=False, robot_state=State(),
-                             world=NS(collision_objects=[]))
+                             world=NS(collision_objects=[]),
+                             allowed_collision_matrix=NS(entry_names=[], entry_values=[]))
+
+    class Entry(Message):
+        pass
 
     class Goal:
         def __init__(self, **kwargs):
@@ -68,7 +72,7 @@ def ros(monkeypatch):
     module(monkeypatch, 'geometry_msgs.msg', Pose=Pose)
     module(monkeypatch, 'moveit_msgs.action', ExecuteTrajectory=NS(Goal=Goal), MoveGroup=NS(Goal=Goal))
     module(monkeypatch, 'moveit_msgs.msg', AttachedCollisionObject=Message,
-           BoundingVolume=Message, CollisionObject=Collision, Constraints=Message, JointConstraint=Message,
+           BoundingVolume=Message, CollisionObject=Collision, Constraints=Message, JointConstraint=Message, AllowedCollisionEntry=Entry,
            OrientationConstraint=Position, PlanningScene=Scene,
            PlanningSceneComponents=components, PositionConstraint=Position, RobotState=State)
     module(monkeypatch, 'moveit_msgs.srv', ApplyPlanningScene=service,
@@ -84,7 +88,7 @@ def ros(monkeypatch):
               NS(positions=[0.1] * 6, time_from_start=NS(sec=1, nanosec=0))]
     native = NS(joint_trajectory=NS(joint_names=adapter.JOINTS, points=points))
     initial = NS(is_diff=False, world=NS(collision_objects=[]),
-                 robot_state=State())
+                 robot_state=State(), allowed_collision_matrix=NS(entry_names=[], entry_values=[]))
     calls = []
     response = NS(solution=native, fraction=1.0, error_code=NS(val=1))
     planned = []  # optional queue of OMPL results; default: always `native`
@@ -120,10 +124,10 @@ def test_native_adapter_plans_and_restores_scene_without_execution(ros):
     with a.planning_session():
         scene = a.scene('cube', [0.4, 0.1, 0.2])
         attached = a.attach(scene, 'cube', [0] * 6)
-        assert not attached.world.collision_objects
+        assert [o.id for o in attached.world.collision_objects] == [ros.adapter.WORKBENCH_ID]  # cube moved to the tool
         assert len(attached.robot_state.attached_collision_objects) == 2
         detached = a.detach(attached, 'cube', [0] * 6, [0.3, 0, 0.2])
-        assert len(detached.world.collision_objects) == 1
+        assert len(detached.world.collision_objects) == 2  # workbench and the placed cube
         # Free-space stage: a complete straight line is used, OMPL is not called.
         trajectory, end = a.plan_pose([0] * 6, scene, [0.4, 0.1, 0.2], [1.,0.,0.,0.], False)
         assert end == [0.1] * 6
@@ -178,3 +182,22 @@ def test_free_stage_uses_pose_goal_when_ik_fails(ros):
         ros.instance.plan_pose([0] * 6, scene, [0.4, 0.1, 0.2], [1., 0., 0., 0.], False)
     goal = next(req for name, req in ros.calls if name == 'goal')
     assert goal.request.goal_constraints[0].position_constraints
+
+
+def test_workbench_top_face_size_and_cube_acm(ros, monkeypatch):
+    a, mod = ros.instance, ros.adapter
+    with a.planning_session():
+        scene = a.scene('cube', [0.4, 0.1, 0.2])
+        bench = next(o for o in scene.world.collision_objects if o.id == mod.WORKBENCH_ID)
+        assert bench.header.frame_id == 'base_link' and bench.primitives[0].dimensions == [2.4, 2.4, 0.10]
+        position = bench.primitive_poses[0].position
+        assert (position.x, position.y) == (0.0, 0.0)
+        assert position.z + 0.05 == pytest.approx(-0.010)  # top face at the default table height
+        monkeypatch.setenv('FR5_TABLE_TOP_Z_M', '0.02')
+        raised = next(o for o in a.scene('cube', [0.4, 0.1, 0.2]).world.collision_objects if o.id == mod.WORKBENCH_ID)
+        assert raised.primitive_poses[0].position.z + 0.05 == pytest.approx(0.02)
+        assert len([o for o in scene.world.collision_objects if o.id == mod.WORKBENCH_ID]) == 1
+        matrix = a.attach(scene, 'cube', [0] * 6).allowed_collision_matrix
+        i, j = (matrix.entry_names.index(n) for n in ('telekin_task_cube', mod.WORKBENCH_ID))
+        assert matrix.entry_values[i].enabled[j] and matrix.entry_values[j].enabled[i]
+        assert not matrix.entry_values[i].enabled[i]

@@ -9,7 +9,7 @@ from action_msgs.msg import GoalStatus
 from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import Pose
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
-from moveit_msgs.msg import (AttachedCollisionObject, BoundingVolume, CollisionObject,
+from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, BoundingVolume, CollisionObject,
                              Constraints, JointConstraint, OrientationConstraint, PlanningScene,
                              PlanningSceneComponents, PositionConstraint, RobotState)
 from moveit_msgs.srv import (ApplyPlanningScene, GetCartesianPath, GetPlanningScene,
@@ -17,10 +17,14 @@ from moveit_msgs.srv import (ApplyPlanningScene, GetCartesianPath, GetPlanningSc
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 
+from .planner import table_top_z_m
+
 JOINTS = [f'j{i}' for i in range(1, 7)]
 TIP = 'wrist3_link'
 TCP_OFFSET = 0.26  # wrist3_link to real pointer/gripper tip along tool +Z (m)
 TOOL_ID = 'telekin_simulated_gripper'
+WORKBENCH_ID = 'workbench'
+WORKBENCH_SIZE = (2.4, 2.4, 0.10)  # x, y, thickness (m); base_link bottom is at z=0, above the top face
 OMPL_ATTEMPTS = 10  # free-space stages: independent RRTConnect plans, shortest joint path kept
 OMPL_BUDGET_S = 10.0  # wall-clock bound for all attempts of one stage
 
@@ -45,6 +49,19 @@ def joint_path_length(native):
     """Sum of joint-space distances between consecutive trajectory points (rad)."""
     points = [p.positions for p in native.joint_trajectory.points]
     return sum(math.sqrt(sum((b - a) ** 2 for a, b in zip(p, q))) for p, q in zip(points, points[1:]))
+
+
+def allow_collision(scene, first, second):
+    """Allow one pair in the scene's collision matrix, adding rows for unknown names."""
+    matrix = scene.allowed_collision_matrix
+    for name in (first, second):
+        if name not in matrix.entry_names:
+            for row in matrix.entry_values:
+                row.enabled.append(False)
+            matrix.entry_names.append(name)
+            matrix.entry_values.append(AllowedCollisionEntry(enabled=[False] * len(matrix.entry_names)))
+    a, b = matrix.entry_names.index(first), matrix.entry_names.index(second)
+    matrix.entry_values[a].enabled[b] = matrix.entry_values[b].enabled[a] = True
 
 
 def box(ident, frame, xyz, dimensions):
@@ -155,8 +172,11 @@ class MoveItAdapter:
         scene = copy.deepcopy(self.saved_scene)
         scene.is_diff = False
         scene.world.collision_objects = [
-            obj for obj in scene.world.collision_objects if obj.id != self.object_id]
+            obj for obj in scene.world.collision_objects if obj.id not in (self.object_id, WORKBENCH_ID)]
         scene.world.collision_objects.append(box(self.object_id, 'base_link', pick, [0.04]*3))
+        # Static table: top face at table_top_z_m, so the box centre is half its thickness lower.
+        scene.world.collision_objects.append(box(
+            WORKBENCH_ID, 'base_link', [0.0, 0.0, table_top_z_m() - WORKBENCH_SIZE[2] / 2], list(WORKBENCH_SIZE)))
         tool = AttachedCollisionObject(link_name=TIP, touch_links=[TIP])
         tool.object = box(TOOL_ID, TIP, [0.0, 0.0, 0.10], [0.06, 0.06, 0.06])
         scene.robot_state.attached_collision_objects = [
@@ -172,6 +192,8 @@ class MoveItAdapter:
         # Grasp target is the cube centre, at the simulated TCP on tool +Z.
         attached.object = box(self.object_id, TIP, [0.0, 0.0, TCP_OFFSET], [0.04]*3)
         result.robot_state.attached_collision_objects.append(attached)
+        # The grasped cube is centred on the tip, which may sit just above the table top.
+        allow_collision(result, self.object_id, WORKBENCH_ID)
         return result
 
     def detach(self, scene, object_id, state, place):
