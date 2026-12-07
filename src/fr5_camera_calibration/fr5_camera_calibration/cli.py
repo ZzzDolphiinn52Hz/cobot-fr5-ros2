@@ -58,6 +58,11 @@ def main():
     seg.add_argument('--min-corners', type=int, default=8)
     seg.add_argument('--max-rms-px', type=float, default=1.5)
     seg.add_argument('--max-gap-s', type=float, default=1.0)
+    pr = commands.add_parser('pair', help='Offline: pair placements with measured TCP points into a points file')
+    pr.add_argument('--placements', required=True)
+    pr.add_argument('--tcp', required=True, help='YAML: placement_N: {corner_ids: [...], tcp_xyz_mm: [[x, y, z], ...]}')
+    pr.add_argument('--output', required=True, help='New points YAML for solve or validate (exclusive create)')
+    pr.add_argument('--max-geometry-error-m', type=float, default=0.005)
     args = parser.parse_args()
     try:
         if args.command == 'record':
@@ -88,6 +93,11 @@ def main():
             for p in placements:
                 print(f"{p['index']:>3} {p['start_offset_s']:>14.1f} {p['duration_s']:>10.1f} {p['frame_count']:>7} {p['corner_count']:>8}")
             print(f'{len(frames)} frames -> {len(placements)} placements; no robot reference included, calibration not valid')
+        elif args.command == 'pair':
+            from .pair import pair
+            doc = pair(load(args.placements), load(args.tcp), args.max_geometry_error_m)
+            write_new(args.output, doc)
+            print(f"{len(doc['camera_points_m'])} point pairs written; geometry check passed, calibration not solved")
         elif args.command == 'collect':
             camera, robot = [], []
             print('Enter camera x y z then robot-base x y z in meters. Empty line ends. No robot commands are sent.')

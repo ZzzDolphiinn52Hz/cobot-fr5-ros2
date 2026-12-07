@@ -285,3 +285,35 @@ def test_load_capture_tolerates_truncated_last_line_only(tmp_path):
     (tmp_path / 'nohdr.jsonl').write_text(lines[1] + '\n')
     with pytest.raises(ValueError):
         load_capture(tmp_path / 'nohdr.jsonl')
+
+
+def _placements_doc():
+    ids = [0, 5, 23, 18]
+    xy = {0: (0, 0), 5: (0.175, 0), 23: (0.175, 0.105), 18: (0, 0.105)}
+    corners = [{'id': i, 'mean_m': [x, y, 0.5]} for i, (x, y) in xy.items()]
+    return ids, xy, {'board': {'squares_x': 7, 'square_m': 0.035}, 'placements': [{'index': 2, 'corners': corners}]}
+
+
+def test_pair_converts_mm_and_rejects_bad_input(tmp_path, monkeypatch):
+    from fr5_camera_calibration.pair import pair
+    ids, xy, doc = _placements_doc()
+    tcp = {'placement_2': {'corner_ids': ids, 'tcp_xyz_mm': [[-300 + 1000 * x, -200 + 1000 * y, 10.0] for x, y in xy.values()]}}
+    out = pair(doc, tcp)
+    assert out['robot_points_m'][1] == pytest.approx([-0.125, -0.2, 0.01]) and len(out['camera_points_m']) == 4
+    swapped = {'placement_2': {'corner_ids': ids, 'tcp_xyz_mm': [tcp['placement_2']['tcp_xyz_mm'][i] for i in (0, 2, 1, 3)]}}
+    with pytest.raises(ValueError):
+        pair(doc, swapped)
+    with pytest.raises(ValueError):
+        pair(doc, {'placement_2': {**tcp['placement_2'], 'corner_ids': [0, 5, 23, 99]}})
+    with pytest.raises(ValueError):
+        pair(doc, {'placement_9': tcp['placement_2']})
+    with pytest.raises(ValueError):  # metres typed instead of millimetres
+        pair(doc, {'placement_2': {**tcp['placement_2'], 'tcp_xyz_mm': [[v / 1000 for v in p] for p in tcp['placement_2']['tcp_xyz_mm']]}})
+    placements, tcp_file, result = tmp_path / 'p.yaml', tmp_path / 't.yaml', tmp_path / 'o.yaml'
+    placements.write_text(yaml.safe_dump(doc))
+    tcp_file.write_text(yaml.safe_dump(tcp))
+    monkeypatch.setattr(sys, 'argv', ['calibrate', 'pair', '--placements', str(placements), '--tcp', str(tcp_file), '--output', str(result)])
+    cli.main()
+    assert len(yaml.safe_load(result.read_text())['pairs']) == 4
+    with pytest.raises(SystemExit):
+        cli.main()

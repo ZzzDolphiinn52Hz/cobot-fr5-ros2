@@ -82,3 +82,25 @@ ros2 run fr5_camera_calibration calibrate segment --capture calibration/capture-
 - Tolerance, thời lượng và ngưỡng RMS là giá trị mặc định để bắt đầu; chủ dự án cần xác nhận theo yêu cầu độ chính xác.
 
 Test dùng board OpenCV render tổng hợp với intrinsics đã biết, nên chỉ chứng minh logic, không chứng minh độ chính xác vật lý.
+
+## Ghép placement với điểm TCP (pair)
+
+`pair` chạy offline, không kết nối robot. Lệnh đọc `placements-NN.yaml` và một file TCP do người đo cung cấp, đổi mm sang m rồi ghi file điểm cho `solve` hoặc `validate`.
+
+File TCP (mm, đọc từ pendant, cùng hệ với `--parent-frame`, thứ tự `corner_ids` đúng thứ tự đã chạm):
+
+```yaml
+placement_5:
+  corner_ids: [0, 5, 23, 18]
+  tcp_xyz_mm: [[-150.388, -249.187, -9.559], [-319.969, -201.089, -9.358], [-347.363, -302.967, -9.109], [-178.214, -350.165, -9.212]]
+```
+
+```bash
+calibrate pair --placements placements-02.yaml --tcp tcp-train.yaml --output training.yaml
+calibrate pair --placements placements-03.yaml --tcp tcp-held.yaml --output heldout.yaml
+```
+
+- Mỗi placement cần ít nhất 3 góc khác nhau, và mã góc phải có trong placement.
+- Lệnh so khoảng cách giữa các điểm TCP với hình học board (mặc định cho phép lệch 5 mm, `--max-geometry-error-m`). Lệch nhiều thường do sai thứ tự góc hoặc nhập nhầm đơn vị.
+- File đầu ra tạo bằng exclusive create, không ghi đè. Tập training và held-out phải dùng placement khác nhau, ưu tiên capture riêng.
+- Kiểm tra hình học chỉ bắt lỗi nhập liệu. Nó không chứng minh TCP đang ở đúng hệ `base_link`.
