@@ -174,7 +174,7 @@ def main():
             doc = validate_heldout(load(args.candidate), data['camera_points_m'], data['robot_points_m'], args.max_rms_m, args.max_error_m)
             write_new(args.output, doc)
             print(f"Validation passed={doc['validation']['passed']}; physical valid={doc['valid']}")
-    except (ValueError, KeyError, OSError, TypeError) as error:
+    except (ValueError, KeyError, OSError, TypeError, EOFError) as error:
         parser.exit(2, f'Calibration rejected: {error}\n')
 
 
