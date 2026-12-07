@@ -34,9 +34,58 @@ def main():
     validate.add_argument('--output', required=True)
     validate.add_argument('--max-rms-m', type=float, required=True)
     validate.add_argument('--max-error-m', type=float, required=True)
+    record = commands.add_parser('record', help='Unattended ChArUco capture to JSONL; subscribes only, no robot contact')
+    record.add_argument('--output', required=True, help='New .jsonl file (exclusive create)')
+    record.add_argument('--image-dir', help='New directory for stable-pose JPEGs (default: OUTPUT without .jsonl + _images)')
+    record.add_argument('--image-topic', default='/camera/camera/color/image_raw')
+    record.add_argument('--camera-info-topic', default='/camera/camera/color/camera_info')
+    record.add_argument('--squares-x', type=int, default=7)
+    record.add_argument('--squares-y', type=int, default=5)
+    record.add_argument('--square-m', type=float, required=True, help='Measured square side in metres')
+    record.add_argument('--marker-m', type=float, required=True, help='Measured marker side in metres')
+    record.add_argument('--dictionary', default='DICT_4X4_50')
+    record.add_argument('--rate-hz', type=float, default=5.0)
+    record.add_argument('--stable-tolerance-m', type=float, default=0.003)
+    record.add_argument('--stable-frames', type=int, default=3)
+    record.add_argument('--jpeg-quality', type=int, default=90)
+    seg = commands.add_parser('segment', help='Offline: group a capture into stable board placements')
+    seg.add_argument('--capture', required=True)
+    seg.add_argument('--output', required=True, help='New YAML summary (exclusive create)')
+    seg.add_argument('--annotated-dir', help='New directory for annotated JPEGs (default: OUTPUT without extension + _annotated)')
+    seg.add_argument('--parent-frame', required=True, help='Robot base frame these placements will later be paired with, e.g. base_link')
+    seg.add_argument('--tolerance-m', type=float, default=0.003)
+    seg.add_argument('--min-duration-s', type=float, default=3.0)
+    seg.add_argument('--min-corners', type=int, default=8)
+    seg.add_argument('--max-rms-px', type=float, default=1.5)
+    seg.add_argument('--max-gap-s', type=float, default=1.0)
     args = parser.parse_args()
     try:
-        if args.command == 'collect':
+        if args.command == 'record':
+            from .capture import CaptureSession
+            from .record_node import run
+            out = Path(args.output)
+            board = {'squares_x': args.squares_x, 'squares_y': args.squares_y, 'square_m': args.square_m,
+                     'marker_m': args.marker_m, 'dictionary_name': args.dictionary}
+            session = CaptureSession(out, args.image_dir or out.with_name(out.stem + '_images'), board,
+                                     rate_hz=args.rate_hz, tolerance_m=args.stable_tolerance_m,
+                                     stable_frames=args.stable_frames, jpeg_quality=args.jpeg_quality)
+            run(session, args.image_topic, args.camera_info_topic)
+        elif args.command == 'segment':
+            from .segment import load_capture, segment, write_annotated, to_document
+            source = Path(args.capture)
+            header, frames = load_capture(source)
+            settings = {'tolerance_m': args.tolerance_m, 'min_duration_s': args.min_duration_s,
+                        'min_corners': args.min_corners, 'max_rms_px': args.max_rms_px, 'max_gap_s': args.max_gap_s}
+            placements = segment(frames, **settings)
+            out = Path(args.output)
+            if out.exists():
+                raise FileExistsError(f'{out} already exists')
+            write_annotated(placements, header, source.parent, args.annotated_dir or out.with_name(out.stem + '_annotated'))
+            doc = to_document(header, placements, settings, source)
+            doc['parent_frame'] = args.parent_frame
+            write_new(out, doc)
+            print(f'{len(frames)} frames -> {len(placements)} placements; no robot reference included, calibration not valid')
+        elif args.command == 'collect':
             camera, robot = [], []
             print('Enter camera x y z then robot-base x y z in meters. Empty line ends. No robot commands are sent.')
             while True:
