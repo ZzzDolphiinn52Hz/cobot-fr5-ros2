@@ -122,7 +122,7 @@ def test_native_adapter_plans_and_restores_scene_without_execution(ros):
     assert goal.planning_options.plan_only
     request = next(req for name, req in ros.calls if name == '/compute_cartesian_path')
     assert request.avoid_collisions and request.max_step == .005
-    assert request.waypoints[0].position.z == pytest.approx(.36)
+    assert request.waypoints[0].position.z == pytest.approx(.2 + ros.adapter.TCP_OFFSET)  # target z plus TCP offset
     assert a.saved_scene is None
     assert ros.calls[-1][1].scene.world.collision_objects == []
 

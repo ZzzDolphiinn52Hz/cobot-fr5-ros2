@@ -17,7 +17,7 @@ from shape_msgs.msg import SolidPrimitive
 
 JOINTS = [f'j{i}' for i in range(1, 7)]
 TIP = 'wrist3_link'
-TCP_OFFSET = 0.16
+TCP_OFFSET = 0.26  # wrist3_link to real pointer/gripper tip along tool +Z (m)
 TOOL_ID = 'telekin_simulated_gripper'
 
 

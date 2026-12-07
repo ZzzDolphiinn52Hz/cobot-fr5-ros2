@@ -18,7 +18,7 @@ flowchart LR
 
 Task có tám stage `pre_grasp → approach → grasp → lift → transfer → place → release → retreat`. Mọi motion stage phải lập được trước khi trả task plan. Các stage truyền joint end state cho stage kế tiếp. Approach, lift, place và retreat dùng GetCartesianPath với collision checking, bước 5 mm và yêu cầu fraction ≥ 0,999. Pre-grasp và transfer dùng OMPL pose goals, top-down quaternion xyzw `[1,0,0,0]`. Trajectory thiếu timing hoặc lệch start state bị từ chối.
 
-Adapter đặt TCP giả định cách `wrist3_link` 0,16 m theo tool +Z. Collision geometry gripper là box 0,06 × 0,06 × 0,06 m, tâm ở tool Z=0,10 m. Vật ảo là cube cạnh 0,04 m, tọa độ pick/place chỉ **tâm cube**. Clearance 0,10 m. Đây là geometry cố định của PoC, cần kiểm tra reachability và collision ở live test.
+Adapter đặt TCP giả định cách `wrist3_link` 0,26 m theo tool +Z (đầu pointer/gripper thật; trước đây 0,16 m). Collision geometry gripper là box 0,06 × 0,06 × 0,06 m, tâm ở tool Z=0,10 m. Vật ảo là cube cạnh 0,04 m, tọa độ pick/place chỉ **tâm cube**. Clearance 0,10 m. Đây là geometry cố định của PoC, cần kiểm tra reachability và collision ở live test.
 
 Planning lấy scene ban đầu, áp scene giả định cho từng stage rồi khôi phục scene trong `finally`, bao gồm world và attachments. RobotState dùng joint state đầu vào từng stage. Những cập nhật planning scene này không gửi action execution. Task giữ reservation để M2 không dispatch motion trong thời gian planning. Nếu restore scene thất bại, reservation vẫn giữ để yêu cầu reconciliation.
 
